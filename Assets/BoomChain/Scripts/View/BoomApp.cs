@@ -51,7 +51,7 @@ namespace BoomChain.View
         public const int MaxStandardRescues = 2; // per run, each costs one rewarded ad
         public const int MaxRescuesPerRun = 3;   // 2 standard + 1 bonus rescue
         public const float MaxZoom = 2.4f;
-        public const string Version = "0.8.0-alpha";
+        public const string Version = "0.9.0-alpha";
         private const float DragThresholdPx = 14f;
 
         private const string PrefBest = "Chainoku.Best";
@@ -76,6 +76,7 @@ namespace BoomChain.View
         private const string PrefDailyStreak = "Chainoku.Daily.Streak";
         private const string PrefDailyLastCounted = "Chainoku.Daily.LastCounted";
         private const string PrefRecent = "Chainoku.RecentRuns";
+        private const string PrefReduceFx = "Chainoku.ReduceFx";
         private const string PrefTipBomb = "Chainoku.Tip.Bomb";
         private const string PrefTipStone = "Chainoku.Tip.Stone";
         private const string PrefTipStreak = "Chainoku.Tip.Streak";
@@ -86,7 +87,7 @@ namespace BoomChain.View
             PrefBest, PrefBestLevel, PrefGames, PrefSound, PrefTutorialDone, PrefVibration, PrefTheme, PrefAchievements,
             PrefBoards, PrefBestChain, PrefBestStreak, PrefCleanBoards, PrefBestLevelNoRescue, PrefDailyFinished,
             PrefDailyBestStreak, PrefDailyBestAllTime, PrefDailyDate, PrefDailyUsed, PrefDailyBest, PrefDailyStreak,
-            PrefDailyLastCounted, PrefRecent, PrefTipBomb, PrefTipStone, PrefTipStreak
+            PrefDailyLastCounted, PrefRecent, PrefTipBomb, PrefTipStone, PrefTipStreak, PrefReduceFx
         };
 
         private static bool SaveEnabled { get { return !Application.isBatchMode; } }
@@ -101,6 +102,10 @@ namespace BoomChain.View
         private Image _matOrbitDotCore;
         private readonly List<StarDot> _stars = new List<StarDot>();
         private RectTransform _boardMatRoot;
+        private RectTransform _hudRect;
+        private RectTransform _menuRect;
+        private Rect _lastSafeArea;
+        private bool _hasSafeArea;
         private Image _matGlow;
         private float _bgTime;
         private float _matTime;
@@ -131,6 +136,7 @@ namespace BoomChain.View
         private int _games;        // finished runs (saved)
         private bool _soundOn = true;
         private bool _vibrationOn = true;
+        private bool _reduceFx;   // LITE mode: calmer effects, persisted in prefs
         private bool _tutorialDone;
         private int _theme;        // equipped cosmetic theme index
         private ulong _achMask;    // unlocked achievements bitmask (18 bits)
@@ -297,6 +303,7 @@ namespace BoomChain.View
         public int DailyBestStreakLifetime { get { return _lifetimeDailyBestStreak; } }
         public int DailyBestScoreLifetime { get { return _dailyBestAllTime; } }
         public bool VibrationOn { get { return _vibrationOn; } }
+        public bool ReduceEffectsOn { get { return _reduceFx; } }
         public int ThemeId { get { return _theme; } }
         public ulong Achievements { get { return _achMask; } }
         public int AchievementsCount { get { return BoomAchievements.CountUnlocked(_achMask); } }
@@ -342,7 +349,8 @@ namespace BoomChain.View
             _hud.SetSoundLabel(_soundOn);
             _runStartBest = _best;
             _telemetry.Event("app_open", BoomTelemetry.Kv("version", Version, "best", _best, "best_level", _bestLevel, "runs", _games,
-                "tutorial_done", _tutorialDone, "sound", _soundOn, "vibration", _vibrationOn, "theme", BoomThemes.All[Mathf.Clamp(_theme, 0, BoomThemes.Count - 1)].Name,
+                "tutorial_done", _tutorialDone, "sound", _soundOn, "vibration", _vibrationOn, "lite", _reduceFx,
+                "theme", BoomThemes.All[Mathf.Clamp(_theme, 0, BoomThemes.Count - 1)].Name,
                 "achievements", AchievementsCount, "daily_streak", DailyStreakAlive, "dev", _devLaunch));
 
             if (_devLaunch)
@@ -396,7 +404,8 @@ namespace BoomChain.View
             RectTransform starLayer = UiKit.Rect("Starfield", _canvasRect).AnchorStretch();
             System.Random starRng = new System.Random(8128);
             Color[] starCols = { Color.white, BoomPalette.NeonCyan, BoomPalette.NeonViolet, BoomPalette.NeonPink, BoomPalette.Tile2Warm };
-            for (int i = 0; i < 84; i++)
+            int starCount = BoomSettings.ReduceEffects ? 34 : 84;
+            for (int i = 0; i < starCount; i++)
             {
                 double roll = starRng.NextDouble();
                 bool sparkle = roll < 0.16;
@@ -510,16 +519,53 @@ namespace BoomChain.View
             // The game HUD lives in its own child so the whole layer can be hidden in the menu.
             GameObject hudGo = new GameObject("Hud", typeof(RectTransform));
             hudGo.transform.SetParent(canvasGo.transform, false);
-            ((RectTransform)hudGo.transform).AnchorStretch();
+            _hudRect = (RectTransform)hudGo.transform;
+            _hudRect.AnchorStretch();
             _hud = hudGo.AddComponent<BoomHud>();
             _hud.Build();
 
             // The menu layer is created last so it draws above the HUD and the board.
             GameObject menuGo = new GameObject("Menu", typeof(RectTransform));
             menuGo.transform.SetParent(canvasGo.transform, false);
-            ((RectTransform)menuGo.transform).AnchorStretch();
+            _menuRect = (RectTransform)menuGo.transform;
+            _menuRect.AnchorStretch();
             _menu = menuGo.AddComponent<BoomMenu>();
             _menu.Build();
+            _menu.SetEffects(_reduceFx);
+
+            // Keep the interactive layers inside the phone's safe area (notches, rounded corners, gesture bar).
+            _hasSafeArea = false;
+            UpdateSafeArea();
+        }
+
+        /// <summary>
+        /// Anchors the HUD and menu layers inside Screen.safeArea so top cards never sit under a
+        /// camera cutout and bottom buttons clear the gesture bar on notched / tall phones.
+        /// Full-screen desktop and the test runner are unaffected (safe area == full screen).
+        /// </summary>
+        private void UpdateSafeArea()
+        {
+            Rect sa = Screen.safeArea;
+            if (_hasSafeArea && Mathf.Approximately(sa.x, _lastSafeArea.x) && Mathf.Approximately(sa.y, _lastSafeArea.y) &&
+                Mathf.Approximately(sa.width, _lastSafeArea.width) && Mathf.Approximately(sa.height, _lastSafeArea.height)) return;
+            _lastSafeArea = sa;
+            _hasSafeArea = true;
+            float sw = Mathf.Max(1f, Screen.width), sh = Mathf.Max(1f, Screen.height);
+            Vector2 min = new Vector2(Mathf.Clamp01(sa.xMin / sw), Mathf.Clamp01(sa.yMin / sh));
+            Vector2 max = new Vector2(Mathf.Clamp01(sa.xMax / sw), Mathf.Clamp01(sa.yMax / sh));
+            if (max.x - min.x < 0.5f || max.y - min.y < 0.5f) { min = Vector2.zero; max = Vector2.one; }
+            ApplySafeAreaTo(_hudRect, min, max);
+            ApplySafeAreaTo(_menuRect, min, max);
+        }
+
+        private static void ApplySafeAreaTo(RectTransform rt, Vector2 min, Vector2 max)
+        {
+            if (rt == null) return;
+            rt.anchorMin = min;
+            rt.anchorMax = max;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
         }
 
         private void AddBackdropHex(Vector2 pos, float size, float rotation, Color color, float alpha)
@@ -540,6 +586,7 @@ namespace BoomChain.View
         /// <summary>Leaves the run (if any) and shows the main menu.</summary>
         public void ShowMainMenu()
         {
+            Screen.sleepTimeout = SleepTimeout.SystemSetting;
             LogRunEndIfNeeded("quit");
             StopAllCoroutines();
             HideTip();
@@ -548,6 +595,7 @@ namespace BoomChain.View
             _hud.ClearToasts();
             _hud.HideOverlay();
             _hud.HideTutorialCard();
+            _hud.HideReplayEndCard();
             _pendingAchToasts.Clear();
             _zoomCo = null;
             _adPending = false;
@@ -616,12 +664,14 @@ namespace BoomChain.View
         /// <summary>Starts a fresh run: score, streak, rescues and run stats reset, boards come from `seed`.</summary>
         public void NewRun(ulong seed, int startRound = 1, bool tutorial = false, bool daily = false)
         {
+            Screen.sleepTimeout = SleepTimeout.NeverSleep;
             StopAllCoroutines();
             HideTip();
             _hud.CancelAd();
             _hud.ClearCelebration();
             _hud.ClearToasts();
             _hud.HideTutorialCard();
+            _hud.HideReplayEndCard();
             _zoomCo = null;
             _adPending = false;
             _nextRoundPending = false;
@@ -1044,9 +1094,13 @@ namespace BoomChain.View
         private void Update()
         {
             if (_audio != null) _audio.Tick(Time.unscaledDeltaTime);
+            UpdateSafeArea();
 
-            // Slow breathing of the backdrop blooms (menu and game share it).
+            // Slow breathing of the backdrop blooms (menu and game share it); LITE mode keeps
+            // the backdrop static and calm.
             float dt = Time.unscaledDeltaTime;
+            if (!BoomSettings.ReduceEffects)
+            {
             _bgTime += dt;
             if (_bgGlowA != null)
             {
@@ -1095,6 +1149,7 @@ namespace BoomChain.View
                 float pulse = 0.72f + 0.28f * Mathf.Sin(_bgTime * 2.6f);
                 if (_matOrbitDotGlow != null) _matOrbitDotGlow.color = BoomPalette.WithAlpha(BoomPalette.Tile4Cool, 0.55f * pulse);
                 if (_matOrbitDotCore != null) _matOrbitDotCore.color = BoomPalette.WithAlpha(Color.Lerp(BoomPalette.Tile4Cool, Color.white, 0.55f), 0.95f);
+            }
             }
 
             // A lost focus / backgrounded app asked for a pause mid-cascade: do it as soon as the
@@ -1251,6 +1306,10 @@ namespace BoomChain.View
                         ToggleVibration();
                         _menu.PulseButton(_menu.VibrationButton);
                     }
+                    else if (_menu.EffectsButton.Contains(screenPos))
+                    {
+                        ToggleReduceFx();
+                    }
                     else if (_menu.ExportButton.Contains(screenPos))
                     {
                         _telemetry.Event("stats_open", BoomTelemetry.Kv("events", _telemetry.Events.Length));
@@ -1334,18 +1393,38 @@ namespace BoomChain.View
             SaveProfile();
             _telemetry.Event("theme", BoomTelemetry.Kv("theme", BoomThemes.All[index].Name));
             // Every widget caches its colours at build time, so rebuild the canvas and come back to PROFILE.
+            RebuildCanvas();
+            _menu.ShowProfile();
+        }
+
+        /// <summary>Rebuilds the whole canvas (colours / LITE mode are baked at build time) and returns to the menu.</summary>
+        private void RebuildCanvas()
+        {
             if (_canvasGo != null)
             {
                 _canvasGo.SetActive(false);
                 Destroy(_canvasGo);
                 _canvasGo = null;
             }
+            _hasSafeArea = false;
             BuildCanvas();
             _hud.SetBest(_best);
             _hud.SetSoundLabel(_soundOn);
             ShowMainMenu();
             RefreshMenuData();
-            _menu.ShowProfile();
+            UpdateSafeArea();
+        }
+
+        private void ToggleReduceFx()
+        {
+            _reduceFx = !_reduceFx;
+            BoomSettings.ReduceEffects = _reduceFx;
+            SaveProfile();
+            _audio.Click();
+            _telemetry.Event("effects", BoomTelemetry.Kv("lite", _reduceFx));
+            // Rebuild so the starfield, glows and menu particles all pick up LITE/FULL immediately.
+            RebuildCanvas();
+            _menu.ShowSettings();
         }
 
         private void OnMenuHowToClose()
@@ -2007,6 +2086,7 @@ namespace BoomChain.View
             if (_bestChainLevel == null || _bestChainTapCell < 0 || _runBestChain < 2) return;
             _replaying = true;
             _paused = false;
+            _hud.HideReplayEndCard();
             _hud.HideOverlay();
             _hud.ClearToasts();
             _hud.HideTutorialCard();
@@ -2060,6 +2140,17 @@ namespace BoomChain.View
             _audio.Chain();
             Vibrate(outcome.ChainCount >= 10 ? 45 : 22);
             yield return UiKit.WaitSeconds(1.45f);
+            if (!_replaying)
+            {
+                _replayCo = null;
+                yield break;
+            }
+            // Clip-friendly end card: clean logo/title/score frame the player can screen-record for TikTok/Shorts.
+            _hud.HideTutorialCard();
+            _hud.ShowReplayEndCard("BEST CHAIN ×" + _runBestChain,
+                "ROUND " + _bestChainRound + "  •  " + _runBestChain + " GEMS IN ONE TAP",
+                "SCORE " + Mathf.Max(0, _score).ToString("N0", CultureInfo.InvariantCulture));
+            yield return UiKit.WaitSeconds(1.55f);
             _replayCo = null;
             FinishReplay();
         }
@@ -2074,6 +2165,7 @@ namespace BoomChain.View
                 StopCoroutine(_replayCo);
                 _replayCo = null;
             }
+            _hud.HideReplayEndCard();
             _hud.HideTutorialCard();
             _hud.SetLevel(_round, _dailyMode);
             _hud.SetScore(_score, 0);
@@ -2261,6 +2353,10 @@ namespace BoomChain.View
             _games = 0;
             _tutorialDone = true; // menu tests start normal runs unless they explicitly enable the tutorial
             _vibrationOn = true;
+            _soundOn = true;
+            _reduceFx = false;
+            BoomSettings.ReduceEffects = false;
+            if (_menu != null) _menu.SetEffects(false);
             _theme = 0;
             BoomThemes.Apply(0);
             _achMask = 0;
@@ -2373,6 +2469,7 @@ namespace BoomChain.View
             _soundOn = true;
             _tutorialDone = false;
             _vibrationOn = true;
+            _reduceFx = false;
             _theme = 0;
             _achMask = 0;
             _lifetimeBoards = 0;
@@ -2401,6 +2498,7 @@ namespace BoomChain.View
                 _soundOn = PlayerPrefs.GetInt(PrefSound, 1) != 0;
                 _tutorialDone = PlayerPrefs.GetInt(PrefTutorialDone, 0) != 0;
                 _vibrationOn = PlayerPrefs.GetInt(PrefVibration, 1) != 0;
+                _reduceFx = PlayerPrefs.GetInt(PrefReduceFx, 0) != 0;
                 _theme = Mathf.Clamp(PlayerPrefs.GetInt(PrefTheme, 0), 0, BoomThemes.Count - 1);
                 ulong parsedAch;
                 if (ulong.TryParse(PlayerPrefs.GetString(PrefAchievements, "0"), out parsedAch)) _achMask = parsedAch;
@@ -2429,6 +2527,7 @@ namespace BoomChain.View
                 }
                 while (_recentScores.Count > 10) _recentScores.RemoveAt(0);
             }
+            BoomSettings.ReduceEffects = _reduceFx;
             EnsureDailyRollover();
         }
 
@@ -2449,6 +2548,7 @@ namespace BoomChain.View
             PlayerPrefs.SetInt(PrefSound, _soundOn ? 1 : 0);
             PlayerPrefs.SetInt(PrefTutorialDone, _tutorialDone ? 1 : 0);
             PlayerPrefs.SetInt(PrefVibration, _vibrationOn ? 1 : 0);
+            PlayerPrefs.SetInt(PrefReduceFx, _reduceFx ? 1 : 0);
             PlayerPrefs.SetInt(PrefTheme, Mathf.Clamp(_theme, 0, BoomThemes.Count - 1));
             PlayerPrefs.SetString(PrefAchievements, _achMask.ToString(CultureInfo.InvariantCulture));
             PlayerPrefs.SetInt(PrefBoards, Mathf.Max(0, _lifetimeBoards));

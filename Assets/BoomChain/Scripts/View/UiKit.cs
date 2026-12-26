@@ -13,7 +13,7 @@ namespace BoomChain.View
         // Index = remaining hits shown on the tile (1..4): hotter as the number drops.
         public static Color Tile4Cool = new Color(0.18f, 0.90f, 1.00f, 1f); // 4: electric cyan
         public static Color Tile3Cool = new Color(0.47f, 0.42f, 1.00f, 1f); // 3: neon violet
-        public static Color Tile2Warm = new Color(1.00f, 0.78f, 0.24f, 1f); // 2: solar amber
+        public static Color Tile2Warm = new Color(1.00f, 0.64f, 0.16f, 1f); // 2: tangerine (clearly distinct from gold bombs)
         public static Color Tile1Hot = new Color(1.00f, 0.24f, 0.58f, 1f);  // 1: hot magenta, about to blow
 
         public static Color BombGold = new Color(1.00f, 0.85f, 0.32f, 1f);
@@ -52,6 +52,13 @@ namespace BoomChain.View
         {
             return new Color(r / 255f, g / 255f, b / 255f, a / 255f);
         }
+    }
+
+    /// <summary>Runtime visual options (toggled from Settings and persisted as reduced-effects / LITE mode).</summary>
+    public static class BoomSettings
+    {
+        /// <summary>LITE mode: fewer stars, calmer glows, no screen shake or mega-chain rings, static menus.</summary>
+        public static bool ReduceEffects;
     }
 
     /// <summary>Tiny helper layer over uGUI: build nodes in code, plus a coroutine tween.</summary>

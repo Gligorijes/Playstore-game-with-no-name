@@ -941,6 +941,23 @@ namespace BoomChain.Tests
             Assert.IsFalse(_app.AudioMuted);
             Assert.AreEqual("ON", _app.Menu.SoundButton.Label.text);
 
+            // EFFECTS: FULL -> LITE rebuilds the canvas (calmer effects), stays in SETTINGS and toggles back.
+            Assert.AreEqual("FULL", _app.Menu.EffectsButton.Label.text);
+            _app.Telemetry.ClearMemory();
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.EffectsButton));
+            yield return new WaitForSecondsRealtime(0.30f);
+            Assert.IsTrue(_app.ReduceEffectsOn, "LITE effects enabled");
+            Assert.IsTrue(BoomSettings.ReduceEffects, "LITE mode is live");
+            Assert.AreEqual("LITE", _app.Menu.EffectsButton.Label.text);
+            Assert.AreEqual(BoomMenu.MenuPage.Settings, _app.Menu.Page);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"effects\"") && e.Contains("\"lite\":true")), "effects toggle logged");
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.EffectsButton));
+            yield return new WaitForSecondsRealtime(0.30f);
+            Assert.IsFalse(_app.ReduceEffectsOn, "FULL effects restored");
+            Assert.IsFalse(BoomSettings.ReduceEffects);
+            Assert.AreEqual("FULL", _app.Menu.EffectsButton.Label.text);
+            Assert.AreEqual(BoomMenu.MenuPage.Settings, _app.Menu.Page);
+
             Assert.AreEqual("RESET PROGRESS", _app.Menu.ResetButton.Label.text);
             _app.PressAt(ButtonCenterToScreen(_app.Menu.ResetButton));
             yield return null;
@@ -1522,6 +1539,17 @@ namespace BoomChain.Tests
             CheckFits(FindText(_app, "TutorialTitle"), 640f, "replay card title");
             CheckFits(FindText(_app, "TutorialSub"), 640f, "replay card subtitle");
             _app.Hud.HideTutorialCard();
+            _app.Hud.ShowReplayEndCard("BEST CHAIN ×46", "ROUND 99  •  46 GEMS IN ONE TAP", "SCORE 1,234,560");
+            yield return null;
+            Assert.IsTrue(_app.Hud.ReplayEndVisible, "replay end card is visible");
+            CheckFits(FindText(_app, "ReplayEndBrand"), 880f, "replay end brand");
+            CheckFits(FindText(_app, "ReplayEndTitle"), 1000f, "replay end title");
+            CheckFits(FindText(_app, "ReplayEndSub"), 940f, "replay end subtitle");
+            CheckFits(FindText(_app, "ReplayEndScore"), 860f, "replay end score");
+            CheckFits(FindText(_app, "ReplayEndHint"), 680f, "replay end hint");
+            _app.Hud.HideReplayEndCard();
+            yield return null;
+            Assert.IsFalse(_app.Hud.ReplayEndVisible, "replay end card hides again");
             _app.Hud.ShowAchievementToast("MEGA CHAIN ×20", "Burst 20 gems with one tap");
             yield return null;
             CheckFits(FindText(_app, "ToastTitle"), 740f, "toast title");
@@ -1571,6 +1599,9 @@ namespace BoomChain.Tests
             CheckFits(FindText(_app, "SettingsSoundNote"), 450f, "sound note");
             CheckFits(FindText(_app, "SettingsVibrationLabel"), 450f, "vibration label");
             CheckFits(FindText(_app, "SettingsVibrationNote"), 450f, "vibration note");
+            CheckFits(FindText(_app, "SettingsEffectsLabel"), 450f, "effects label");
+            CheckFits(FindText(_app, "SettingsEffectsNote"), 450f, "effects note");
+            CheckFits(_app.Menu.EffectsButton.Label, 240f, "effects FULL/LITE label");
             CheckFits(_app.Menu.VibrationButton.Label, 240f, "vibration ON/OFF label");
             CheckFits(FindText(_app, "SettingsResetNote"), 760f, "reset note");
             CheckFits(_app.Menu.SettingsCloseButton.Label, 600f, "BACK label");

@@ -160,59 +160,39 @@ namespace BoomChain.View
             tile.Glow = UiKit.NewImage(root, "Glow", ProcSprites.Glow, BoomPalette.WithAlpha(BoomPalette.Tile3Cool, 0.24f));
             tile.Glow.rectTransform.PlaceInCenter(new Vector2(0f, 2f), new Vector2(tr * 3.05f, tr * 3.05f));
 
-            // Soft ambient shadow under the gem (blurred, 9-sliced) plus the hexagon body with its
-            // baked neon-crystal gradient/sheen (ProcSprites.Hex) for a weighty polished look.
-            tile.Shadow = UiKit.NewImage(root, "Shadow", ProcSprites.Shadow, new Color(0.006f, 0.008f, 0.040f, 0.42f), true);
-            tile.Shadow.rectTransform.PlaceInCenter(new Vector2(0f, -8f), new Vector2(tr * 2f + 46f, tr * 2f + 46f));
+            // Soft ambient shadow under the gem plus a full-colour, baked crystal sprite
+            // (faceted crown, bright table, rim light and specular highlights come from ProcSprites.Gem).
+            tile.Shadow = UiKit.NewImage(root, "Shadow", ProcSprites.Shadow, new Color(0.006f, 0.008f, 0.040f, 0.36f), true);
+            tile.Shadow.rectTransform.PlaceInCenter(new Vector2(0f, -7f), new Vector2(tr * 2f + 38f, tr * 2f + 38f));
 
             if (stone)
             {
-                // A blocked cell: dark asteroid hex with a sunken crate core, no number, never pulses.
-                tile.BaseHex = UiKit.NewImage(root, "StoneHex", ProcSprites.Hex, BoomPalette.StoneFill);
+                // A blocked cell: dark faceted asteroid with craters and a cool violet rim, never pulses.
+                tile.BaseHex = UiKit.NewImage(root, "StoneHex", ProcSprites.Rock, Color.white);
                 tile.BaseHex.rectTransform.PlaceInCenter(new Vector2(0f, 2f), new Vector2(tr * 2f, tr * 2f));
-
-                tile.Gloss = UiKit.NewImage(root, "StoneGloss", ProcSprites.Glow, new Color(1f, 1f, 1f, 0.08f));
-                tile.Gloss.rectTransform.PlaceInCenter(new Vector2(-tr * 0.30f, tr * 0.36f), new Vector2(tr * 0.90f, tr * 0.90f));
-
-                Image inset = UiKit.NewImage(root, "StoneHole", ProcSprites.Hex, BoomPalette.StoneInset);
-                inset.rectTransform.PlaceInCenter(new Vector2(0f, 2f), new Vector2(tr * 1.02f, tr * 1.02f));
-                Image stoneRim = UiKit.NewImage(root, "StoneRim", ProcSprites.HexOutline, BoomPalette.WithAlpha(BoomPalette.Tile3Cool, 0.24f));
-                stoneRim.rectTransform.PlaceInCenter(new Vector2(0f, 2f), new Vector2(tr * 2f - 10f, tr * 2f - 10f));
-                Image craterA = UiKit.NewImage(root, "StoneCraterA", ProcSprites.Disc, BoomPalette.WithAlpha(BoomPalette.StoneInset, 0.55f));
-                craterA.rectTransform.PlaceInCenter(new Vector2(-tr * 0.34f, tr * 0.28f), new Vector2(tr * 0.16f, tr * 0.16f));
-                Image craterB = UiKit.NewImage(root, "StoneCraterB", ProcSprites.Disc, BoomPalette.WithAlpha(BoomPalette.StoneInset, 0.45f));
-                craterB.rectTransform.PlaceInCenter(new Vector2(tr * 0.32f, -tr * 0.24f), new Vector2(tr * 0.11f, tr * 0.11f));
-
-                tile.Glow.color = BoomPalette.WithAlpha(BoomPalette.StoneFill, 0f);
+                tile.Glow.color = BoomPalette.WithAlpha(BoomPalette.Tile3Cool, 0f);
                 tile.Value = 0;
                 return;
             }
 
-            tile.BaseHex = UiKit.NewImage(root, "BaseHex", ProcSprites.Hex, BoomPalette.Tile3Cool);
+            tile.BaseHex = UiKit.NewImage(root, "BaseHex", ProcSprites.Gem(BoomPalette.ForValue(threshold)), Color.white);
             tile.BaseHex.rectTransform.PlaceInCenter(new Vector2(0f, 2f), new Vector2(tr * 2f, tr * 2f));
-            tile.Rim = UiKit.NewImage(root, "Rim", ProcSprites.HexOutline, BoomPalette.WithAlpha(Color.Lerp(BoomPalette.Tile3Cool, Color.white, 0.78f), 0.55f));
-            tile.Rim.rectTransform.PlaceInCenter(new Vector2(0f, 2f), new Vector2(tr * 2f - 4f, tr * 2f - 4f));
-
-            tile.Gloss = UiKit.NewImage(root, "Gloss", ProcSprites.Glow, new Color(1f, 1f, 1f, 0.34f));
-            tile.Gloss.rectTransform.PlaceInCenter(new Vector2(-tr * 0.30f, tr * 0.38f), new Vector2(tr * 0.94f, tr * 0.94f));
-            tile.Spark = UiKit.NewImage(root, "Spark", ProcSprites.Sparkle, new Color(1f, 1f, 1f, 0.48f));
-            tile.Spark.rectTransform.PlaceInCenter(new Vector2(-tr * 0.32f, tr * 0.36f), new Vector2(tr * 0.20f, tr * 0.20f));
-            tile.Spark.rectTransform.localEulerAngles = new Vector3(0f, 0f, 18f);
 
             tile.Flash = UiKit.NewImage(root, "Flash", ProcSprites.Hex, new Color(1f, 1f, 1f, 0f));
             tile.Flash.rectTransform.PlaceInCenter(new Vector2(0f, 2f), new Vector2(tr * 2f, tr * 2f));
 
             if (bomb)
             {
-                // Bomb gem: golden rim + a small "x2" badge so double damage is readable at a glance.
-                Image rim = UiKit.NewImage(root, "BombRim", ProcSprites.HexOutline, BoomPalette.WithAlpha(BoomPalette.BombGold, 0.96f));
+                // Bomb gem: bright golden bezel + a chunky "x2" badge so double damage is readable at a glance.
+                Image rim = UiKit.NewImage(root, "BombRim", ProcSprites.HexOutline, BoomPalette.WithAlpha(BoomPalette.BombGold, 0.98f));
                 rim.rectTransform.PlaceInCenter(new Vector2(0f, 2f), new Vector2(tr * 2f - 8f, tr * 2f - 8f));
 
                 float badgeY = -tr * 0.50f;
-                Image badge = UiKit.NewImage(root, "BombBadge", ProcSprites.RoundedRect, BoomPalette.WithAlpha(BoomPalette.BombGold, 0.97f), true);
-                badge.rectTransform.PlaceInCenter(new Vector2(0f, badgeY), new Vector2(68f, 38f));
-                Text badgeText = UiKit.NewText(root, "BombBadgeText", "×2", 26, BoomPalette.NumberInk, TextAnchor.MiddleCenter, FontStyle.Bold);
-                badgeText.rectTransform.PlaceInCenter(new Vector2(0f, badgeY), new Vector2(68f, 38f));
+                Image badge = UiKit.NewImage(root, "BombBadge", ProcSprites.RoundedRectGradient, BoomPalette.WithAlpha(BoomPalette.BombGold, 0.98f), true);
+                badge.rectTransform.PlaceInCenter(new Vector2(0f, badgeY), new Vector2(78f, 42f));
+                UiStyle.GlossAndOutline(badge, new Vector2(78f, 42f), new Color(1f, 1f, 1f, 0.55f), 0.12f);
+                Text badgeText = UiKit.NewText(root, "BombBadgeText", "×2", 28, BoomPalette.NumberInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+                badgeText.rectTransform.PlaceInCenter(new Vector2(0f, badgeY), new Vector2(78f, 42f));
             }
 
             tile.Number = UiKit.NewText(root, "Number", threshold.ToString(), 98, BoomPalette.NumberInk, TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -316,26 +296,26 @@ namespace BoomChain.View
 
         private void ApplyValue(Tile tile, int value)
         {
+            if (tile.IsStone) return;
             tile.Value = value;
             Color col = BoomPalette.ForValue(value);
-            tile.BaseHex.color = col;
-            if (tile.Rim != null)
+            if (tile.BaseHex != null)
             {
-                tile.Rim.color = tile.IsBomb
-                    ? BoomPalette.WithAlpha(Color.Lerp(BoomPalette.BombGold, Color.white, 0.55f), 0.66f)
-                    : BoomPalette.WithAlpha(Color.Lerp(col, Color.white, 0.82f), 0.56f);
+                tile.BaseHex.sprite = ProcSprites.Gem(col);
+                tile.BaseHex.color = Color.white;
             }
             if (tile.Number != null)
             {
                 tile.Number.text = value.ToString();
                 tile.Number.color = BoomPalette.NumberInk;
             }
-            tile.Glow.color = BoomPalette.WithAlpha(col, value == 1 ? 0.48f : 0.28f);
+            tile.Glow.color = BoomPalette.WithAlpha(col,
+                value == 1 ? (BoomSettings.ReduceEffects ? 0.30f : 0.48f) : (BoomSettings.ReduceEffects ? 0.16f : 0.28f));
         }
 
         private void Update()
         {
-            if (_tiles == null) return;
+            if (_tiles == null || BoomSettings.ReduceEffects) return;
             float t = Time.unscaledTime;
             for (int i = 0; i < _tiles.Length; i++)
             {
@@ -416,8 +396,9 @@ namespace BoomChain.View
         {
             if (outcome == null || outcome.Bursts == null) yield break;
 
-            if (outcome.ChainCount >= 4) StartShake(outcome.ChainCount >= 12 ? 15f : 10f, outcome.ChainCount >= 12 ? 0.36f : 0.30f);
-            if (outcome.ChainCount >= 12)
+            bool lite = BoomSettings.ReduceEffects;
+            if (outcome.ChainCount >= 4 && !lite) StartShake(outcome.ChainCount >= 12 ? 15f : 10f, outcome.ChainCount >= 12 ? 0.36f : 0.30f);
+            if (outcome.ChainCount >= 12 && !lite)
             {
                 // Tiny hit-stop + cyan-white flash + two giant neon rings so a MEGA CHAIN lands with weight.
                 FlashScreen(new Color(0.66f, 0.90f, 1.00f, 0.34f));
@@ -453,14 +434,14 @@ namespace BoomChain.View
 
                 if (burstsInWave > 0)
                 {
-                    if (bombInWave)
+                    if (bombInWave && !lite)
                     {
                         // A bomb landing gets its own heavy shake and a short warm gold flash.
                         StartShake(18f, 0.36f);
                         FlashScreen(new Color(1f, 0.80f, 0.34f, 0.24f));
                     }
                     if (onWaveBurst != null) onWaveBurst(wave, burstsInWave, bombInWave);
-                    PlayPunch(0.009f * Mathf.Min(burstsInWave, 3) * (bombInWave ? 1.6f : 1f), 0.18f);
+                    if (!lite) PlayPunch(0.009f * Mathf.Min(burstsInWave, 3) * (bombInWave ? 1.6f : 1f), 0.18f);
                 }
 
                 if (wave < outcome.MaxWave) yield return UiKit.WaitSeconds(0.075f);
@@ -485,22 +466,23 @@ namespace BoomChain.View
             Flash(tile);
             StartCoroutine(BurstPopAnim(tile, col));
 
+            bool lite = BoomSettings.ReduceEffects;
             Vector2 center = FxPos(tile.Cell);
             float extra = dense ? 0.22f : 0f;
             if (bomb)
             {
                 // A bomb bursts in gold with a bigger ring and a second, delayed ripple.
                 StartCoroutine(Shockwave(center, BoomPalette.BombGold, wave, 0.45f + extra));
-                StartCoroutine(DelayedShockwave(center, Color.Lerp(col, Color.white, 0.40f), wave, 0.075f, 0.05f + extra));
-                SpawnSparks(center, Color.Lerp(BoomPalette.BombGold, Color.white, 0.25f), 14, 190f * Fx);
+                if (!lite) StartCoroutine(DelayedShockwave(center, Color.Lerp(col, Color.white, 0.40f), wave, 0.075f, 0.05f + extra));
+                SpawnSparks(center, Color.Lerp(BoomPalette.BombGold, Color.white, 0.25f), lite ? 4 : 14, 190f * Fx);
             }
             else
             {
                 StartCoroutine(Shockwave(center, col, wave, extra));
-                SpawnSparks(center, Color.Lerp(col, Color.white, 0.35f), 9, 150f * Fx);
+                SpawnSparks(center, Color.Lerp(col, Color.white, 0.35f), lite ? 3 : 9, 150f * Fx);
             }
 
-            if (dense)
+            if (dense && !lite)
             {
                 // The last hexagons of the board crumble into flying shards and star dust.
                 SpawnShards(center, col, 6);
@@ -516,7 +498,7 @@ namespace BoomChain.View
                 float s = 1f + 0.24f * k;
                 tile.BaseHex.rectTransform.localScale = new Vector3(s, s, 1f);
                 if (tile.Rim != null) tile.Rim.rectTransform.localScale = new Vector3(s, s, 1f);
-                tile.Gloss.rectTransform.localScale = new Vector3(s, s, 1f);
+                if (tile.Gloss != null) tile.Gloss.rectTransform.localScale = new Vector3(s, s, 1f);
                 if (tile.Spark != null)
                 {
                     tile.Spark.rectTransform.localScale = new Vector3(s, s, 1f);
@@ -524,14 +506,15 @@ namespace BoomChain.View
                 }
                 if (tile.Number != null) tile.Number.rectTransform.localScale = new Vector3(s, s, 1f);
                 float a = 1f - k;
-                tile.BaseHex.color = BoomPalette.WithAlpha(col, a);
+                // Baked full-colour crystal sprites fade through white alpha (never tinted by the key colour).
+                tile.BaseHex.color = new Color(1f, 1f, 1f, a);
                 if (tile.Rim != null)
                 {
                     Color rimCol = tile.IsBomb ? Color.Lerp(BoomPalette.BombGold, Color.white, 0.45f) : Color.Lerp(col, Color.white, 0.78f);
                     tile.Rim.color = BoomPalette.WithAlpha(rimCol, 0.55f * a);
                 }
                 if (tile.Number != null) tile.Number.color = BoomPalette.WithAlpha(BoomPalette.NumberInk, a);
-                tile.Gloss.color = new Color(1f, 1f, 1f, 0.26f * a);
+                if (tile.Gloss != null) tile.Gloss.color = new Color(1f, 1f, 1f, 0.26f * a);
                 tile.Glow.color = BoomPalette.WithAlpha(col, 0.42f * a);
             }, UiKit.EaseOutCubic, () =>
             {
@@ -546,8 +529,12 @@ namespace BoomChain.View
             float baseSize = 250f * fx;
             RectTransform root = UiKit.Rect("Shockwave", _fx);
             root.PlaceInCenter(position, new Vector2(baseSize, baseSize));
-            Image halo = UiKit.NewImage(root, "ShockwaveHalo", ProcSprites.RingGlow, BoomPalette.WithAlpha(color, 0.58f));
-            halo.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(baseSize * 1.10f, baseSize * 1.10f));
+            Image halo = null;
+            if (!BoomSettings.ReduceEffects)
+            {
+                halo = UiKit.NewImage(root, "ShockwaveHalo", ProcSprites.RingGlow, BoomPalette.WithAlpha(color, 0.58f));
+                halo.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(baseSize * 1.10f, baseSize * 1.10f));
+            }
             Image ring = UiKit.NewImage(root, "ShockwaveRing", ProcSprites.RingOutline, BoomPalette.WithAlpha(ringColor, 0.95f));
             ring.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(baseSize, baseSize));
             float maxScale = 2.15f + 0.15f * Mathf.Min(wave, 4) + boost;
@@ -567,6 +554,7 @@ namespace BoomChain.View
         /// <summary>Two giant cyan/magenta rings from the board centre for MEGA CHAIN (12+).</summary>
         private IEnumerator MegaRing()
         {
+            if (BoomSettings.ReduceEffects) yield break;
             float fx = Fx;
             for (int r = 0; r < 2; r++)
             {
@@ -640,6 +628,7 @@ namespace BoomChain.View
         /// <summary>Small hexagon shards that fly out, spin, fall with gravity and fade.</summary>
         private void SpawnShards(Vector2 origin, Color color, int count)
         {
+            if (BoomSettings.ReduceEffects) return;
             for (int i = 0; i < count; i++) StartCoroutine(Shard(origin, color));
         }
 
@@ -685,7 +674,7 @@ namespace BoomChain.View
 
         private void FlashScreen(Color color)
         {
-            if (_fx == null) return;
+            if (_fx == null || BoomSettings.ReduceEffects) return;
             Image flash = UiKit.NewImage(_fx, "ScreenFlash", null, color);
             flash.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(1400f, 1400f));
             StartCoroutine(UiKit.Tween(0.24f, k =>
@@ -905,7 +894,7 @@ namespace BoomChain.View
 
         private void StartShake(float amplitude, float duration)
         {
-            if (_root == null) return;
+            if (_root == null || BoomSettings.ReduceEffects) return;
             if (_dropCo != null)
             {
                 StopCoroutine(_dropCo);

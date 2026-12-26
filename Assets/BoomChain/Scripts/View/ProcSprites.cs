@@ -51,6 +51,31 @@ namespace BoomChain.View
             get { if (_ringGlow == null) _ringGlow = MakeRingGlow(256); return _ringGlow; }
         }
 
+        // Full-colour baked crystal sprites (one per gem colour + one asteroid rock).
+        private static readonly Dictionary<int, Sprite> _gemCache = new Dictionary<int, Sprite>();
+        private static Sprite _rock;
+
+        /// <summary>
+        /// Polished neon-crystal gem: faceted outer crown, bright inner table, rim light, deep cool
+        /// shadow and baked specular highlights. Full-colour sprite — display it with Image.color = white.
+        /// </summary>
+        public static Sprite Gem(Color baseColor)
+        {
+            Color32 c = baseColor;
+            int key = (c.r << 16) | (c.g << 8) | c.b;
+            Sprite s;
+            if (_gemCache.TryGetValue(key, out s) && s != null) return s;
+            s = MakeGem(new Color(c.r / 255f, c.g / 255f, c.b / 255f, 1f), 256);
+            _gemCache[key] = s;
+            return s;
+        }
+
+        /// <summary>Dark asteroid rock tile (blocked stone cell), full-colour sprite.</summary>
+        public static Sprite Rock
+        {
+            get { if (_rock == null) _rock = MakeRock(256); return _rock; }
+        }
+
         public static Sprite Star
         {
             get
@@ -443,6 +468,176 @@ namespace BoomChain.View
             tex.SetPixels32(px);
             tex.Apply(false, true);
             return ToSprite(tex, new Vector4(0f, 0f, 0f, 0f));
+        }
+
+        private static float HexSd(float fx, float fy, float radius)
+        {
+            float px = Mathf.Abs(fx), py = Mathf.Abs(fy);
+            float sdVertical = px - 0.8660254f * radius;
+            float sdSlant = (px + 1.7320508f * py - 1.7320508f * radius) * 0.5f;
+            return Mathf.Max(sdVertical, sdSlant);
+        }
+
+        private static Color GemTone(Color baseColor, float lum, bool rock)
+        {
+            Color shadow = rock ? new Color(0.045f, 0.040f, 0.110f, 1f) : new Color(0.070f, 0.045f, 0.190f, 1f);
+            Color dark = Color.Lerp(baseColor, shadow, rock ? 0.62f : 0.46f);
+            Color light = Color.Lerp(baseColor, Color.white, rock ? 0.34f : 0.72f);
+            Color o;
+            if (lum <= 1f) o = Color.Lerp(dark, baseColor, Mathf.Clamp01((lum - (rock ? 0.35f : 0.52f)) / (1f - (rock ? 0.35f : 0.52f))));
+            else o = Color.Lerp(baseColor, light, Mathf.Clamp01((lum - 1f) / 0.22f));
+            o.a = 1f;
+            return o;
+        }
+
+        /// <summary>
+        /// Procedural jewel tile: 6 faceted crown panels around a bright inner table, bevels,
+        /// top-left rim light, deep indigo bottom shading and crisp specular highlights.
+        /// </summary>
+        private static Sprite MakeGem(Color baseColor, int n)
+        {
+            Texture2D tex = NewTexture(n, n);
+            Color32[] px = new Color32[n * n];
+            float c = n * 0.5f;
+            const float outerR = 118f;
+            const float innerR = 68f;
+            float[] facetTone = { 1.10f, 1.18f, 0.98f, 0.79f, 0.69f, 1.03f }; // top-right, top-left, left, bottom-left, bottom-right, right
+            for (int y = 0; y < n; y++)
+            {
+                float fy = y + 0.5f - c;
+                for (int x = 0; x < n; x++)
+                {
+                    float fx = x + 0.5f - c;
+                    float sdOut = HexSd(fx, fy, outerR);
+                    float cov = Mathf.Clamp01(0.5f - sdOut);
+                    if (cov <= 0.002f) { px[y * n + x] = new Color32(0, 0, 0, 0); continue; }
+
+                    float nx = fx / outerR, ny = fy / outerR;
+                    float sdIn = HexSd(fx, fy, innerR);
+                    float lum;
+                    if (sdIn < 0f)
+                    {
+                        // Inner table: bright polished face, soft top-to-bottom gradient, rim bevel and inner glow.
+                        float v = Mathf.Clamp01((ny + 1f) * 0.5f);
+                        lum = Mathf.Lerp(0.74f, 1.10f, Mathf.SmoothStep(0f, 1f, v));
+                        lum += 0.055f * (-nx);
+                        float radial = Mathf.Clamp01(1f - Mathf.Sqrt(nx * nx + ny * ny) / 0.60f);
+                        lum += 0.09f * radial * radial;
+                        float inside = -sdIn;
+                        float edge = Mathf.Clamp01(1f - inside / 8f);
+                        lum += (ny > 0f ? 0.15f : -0.17f) * edge;
+                        float seam = Mathf.Clamp01(1f - Mathf.Abs(inside - 3.2f) / 2.2f);
+                        lum += (ny > -0.25f || nx < -0.2f ? 0.12f : -0.10f) * seam * Mathf.Clamp01(0.5f + 0.8f * ny);
+                    }
+                    else
+                    {
+                        // Crown: six distinct crystal facets catching light from the upper-left.
+                        float theta = Mathf.Atan2(fy, fx);
+                        float a = Mathf.Repeat(theta - Mathf.PI / 6f, Mathf.PI * 2f);
+                        int idx = Mathf.Min(5, (int)(a / (Mathf.PI / 3f)));
+                        lum = facetTone[idx];
+                        float radialT = Mathf.Clamp01(sdIn / (outerR - innerR));
+                        lum += 0.055f * (1f - radialT) * (ny > -0.2f ? 1f : 0.4f);
+                        float rim = Mathf.Clamp01(1f - (-sdOut) / 8f);
+                        lum += (ny > 0.05f ? 0.22f : -0.28f) * rim;
+                        float seam = Mathf.Clamp01(1f - sdIn / 5f);
+                        lum += (ny > 0f ? 0.07f : -0.09f) * seam;
+                    }
+
+                    Color col = GemTone(baseColor, lum, false);
+                    // Dark glass edge just inside the outline.
+                    float stroke = Mathf.Clamp01(1f - (-sdOut) / 3.2f);
+                    Color edgeCol = Color.Lerp(baseColor, new Color(0.035f, 0.025f, 0.12f, 1f), 0.78f);
+                    col = Color.Lerp(col, edgeCol, stroke * 0.50f);
+
+                    // Baked specular highlights: a soft sheen blob (top-left) and a tiny glint (top-right).
+                    float hdx = nx + 0.24f, hdy = ny - 0.31f;
+                    float ca = 0.9004f, sa = -0.4350f; // cos/sin(-25 deg)
+                    float hx = hdx * ca - hdy * sa, hy = hdx * sa + hdy * ca;
+                    float hd = Mathf.Sqrt((hx / 0.31f) * (hx / 0.31f) + (hy / 0.115f) * (hy / 0.115f));
+                    float sheen = Mathf.Clamp01(1f - hd);
+                    sheen = sheen * sheen * (3f - 2f * sheen);
+                    col = Color.Lerp(col, new Color(1f, 1f, 1f, 1f), sheen * 0.62f);
+                    float gdx = nx - 0.25f, gdy = ny - 0.18f;
+                    float glint = Mathf.Clamp01(1f - Mathf.Sqrt(gdx * gdx + gdy * gdy) / 0.065f);
+                    col = Color.Lerp(col, Color.white, glint * glint * 0.52f);
+                    col.a = cov;
+                    px[y * n + x] = col;
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            return ToSprite(tex, new Vector4(0f, 0f, 0f, 0f));
+        }
+
+        /// <summary>Dark faceted asteroid with craters and a cool violet rim light (stone cells).</summary>
+        private static Sprite MakeRock(int n)
+        {
+            Texture2D tex = NewTexture(n, n);
+            Color32[] px = new Color32[n * n];
+            float c = n * 0.5f;
+            const float outerR = 118f;
+            Color baseCol = new Color(0.43f, 0.41f, 0.62f, 1f);
+            Color rimLight = new Color(0.72f, 0.64f, 1.00f, 1f);
+            float[] facetTone = { 0.86f, 0.92f, 0.78f, 0.56f, 0.50f, 0.80f };
+            for (int y = 0; y < n; y++)
+            {
+                float fy = y + 0.5f - c;
+                for (int x = 0; x < n; x++)
+                {
+                    float fx = x + 0.5f - c;
+                    float sdOut = HexSd(fx, fy, outerR);
+                    float cov = Mathf.Clamp01(0.5f - sdOut);
+                    if (cov <= 0.002f) { px[y * n + x] = new Color32(0, 0, 0, 0); continue; }
+                    float nx = fx / outerR, ny = fy / outerR;
+                    float theta = Mathf.Atan2(fy, fx);
+                    float a = Mathf.Repeat(theta - Mathf.PI / 6f, Mathf.PI * 2f);
+                    int idx = Mathf.Min(5, (int)(a / (Mathf.PI / 3f)));
+                    float lum = facetTone[idx] + 0.05f * (-nx) + 0.04f * ny;
+                    // Subtle inner facet ridge.
+                    float sdIn = HexSd(fx, fy, 54f);
+                    lum += (sdIn < 0f ? 0.05f : -0.02f);
+
+                    // Craters (ellipses with a dark bowl and a lit lower-right rim).
+                    lum = RockCrater(lum, nx, ny, -0.28f, 0.24f, 0.19f, 0.15f);
+                    lum = RockCrater(lum, nx, ny, 0.24f, -0.16f, 0.16f, 0.12f);
+                    lum = RockCrater(lum, nx, ny, 0.02f, 0.34f, 0.085f, 0.065f);
+
+                    float rim = Mathf.Clamp01(1f - (-sdOut) / 9f);
+                    lum += (ny > 0f ? 0.16f : -0.20f) * rim;
+                    Color col = GemTone(baseCol, lum * 0.94f, true);
+                    if (ny > 0.1f && rim > 0.02f) col = Color.Lerp(col, rimLight, rim * Mathf.Clamp01(ny) * 0.36f);
+                    float stroke = Mathf.Clamp01(1f - (-sdOut) / 3.2f);
+                    col = Color.Lerp(col, new Color(0.025f, 0.020f, 0.085f, 1f), stroke * 0.65f);
+                    col.a = cov;
+                    px[y * n + x] = col;
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            return ToSprite(tex, new Vector4(0f, 0f, 0f, 0f));
+        }
+
+        private static float RockCrater(float lum, float nx, float ny, float cx, float cy, float rx, float ry)
+        {
+            float dx = (nx - cx) / rx, dy = (ny - cy) / ry;
+            float d = Mathf.Sqrt(dx * dx + dy * dy);
+            if (d < 1.35f)
+            {
+                // Dark bowl.
+                if (d < 1f)
+                {
+                    float bowl = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(1f - d));
+                    lum -= 0.24f * bowl;
+                    // inner shadow on the upper-left wall, faint highlight on the lower-right wall
+                    lum += (dx * 0.6f + dy * 0.6f) * 0.065f * bowl;
+                }
+                // Bright lower-right rim crescent.
+                float ring = Mathf.Clamp01(1f - Mathf.Abs(d - 1.06f) / 0.22f);
+                float facing = Mathf.Clamp01(dx * 0.55f + dy * 0.55f + 0.35f);
+                lum += 0.16f * ring * facing;
+            }
+            return lum;
         }
 
         private static Sprite MakePolygon(int n, Vector2[] verts)

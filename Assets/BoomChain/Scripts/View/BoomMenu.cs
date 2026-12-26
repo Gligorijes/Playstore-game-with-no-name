@@ -79,6 +79,7 @@ namespace BoomChain.View
         private BoomHud.HudButton _howToCloseButton;
         private BoomHud.HudButton _soundButton;
         private BoomHud.HudButton _vibrationButton;
+        private BoomHud.HudButton _effectsButton;
         private BoomHud.HudButton _exportButton;
         private BoomHud.HudButton _resetButton;
         private BoomHud.HudButton _settingsCloseButton;
@@ -112,6 +113,7 @@ namespace BoomChain.View
         public BoomHud.HudButton HowToCloseButton { get { return _howToCloseButton; } }
         public BoomHud.HudButton SoundButton { get { return _soundButton; } }
         public BoomHud.HudButton VibrationButton { get { return _vibrationButton; } }
+        public BoomHud.HudButton EffectsButton { get { return _effectsButton; } }
         public BoomHud.HudButton ExportButton { get { return _exportButton; } }
         public BoomHud.HudButton ResetButton { get { return _resetButton; } }
         public BoomHud.HudButton SettingsCloseButton { get { return _settingsCloseButton; } }
@@ -153,7 +155,8 @@ namespace BoomChain.View
                 BoomPalette.Tile2Warm, BoomPalette.NeonCyan, Color.white
             };
             // Menu ambience: drifting star dust, tiny four-point glints and a few ghostly hex crystals.
-            for (int i = 0; i < 28; i++)
+            int count = BoomSettings.ReduceEffects ? 12 : 28;
+            for (int i = 0; i < count; i++)
             {
                 Color col = cols[i % cols.Length];
                 int kind = i % 7;
@@ -488,49 +491,58 @@ namespace BoomChain.View
             dim.rectTransform.AnchorStretch();
 
             _settingsCard = UiKit.Rect("SettingsCard", _settingsRoot);
-            _settingsCard.PlaceInCenter(Vector2.zero, new Vector2(960f, 1080f));
-            BuildCardShell(_settingsCard, "Settings", new Vector2(960f, 1080f));
+            _settingsCard.PlaceInCenter(Vector2.zero, new Vector2(960f, 1180f));
+            BuildCardShell(_settingsCard, "Settings", new Vector2(960f, 1180f));
 
             Text title = UiKit.NewText(_settingsCard, "SettingsTitle", "SETTINGS", 66, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
-            title.rectTransform.PlaceInCenter(new Vector2(0f, 458f), new Vector2(880f, 92f));
+            title.rectTransform.PlaceInCenter(new Vector2(0f, 528f), new Vector2(880f, 92f));
             UiStyle.TextShadow(title, new Vector2(0f, -5f), 0.5f);
-            UiStyle.Divider(_settingsCard, "SettingsTitleDivider", new Vector2(0f, 396f), 290f, BoomPalette.WithAlpha(BoomPalette.Gold, 0.36f));
+            UiStyle.Divider(_settingsCard, "SettingsTitleDivider", new Vector2(0f, 466f), 290f, BoomPalette.WithAlpha(BoomPalette.Gold, 0.36f));
 
-            // Row plates behind the two toggles.
-            Image rowSound = UiKit.NewImage(_settingsCard, "SettingsRowSound", ProcSprites.RoundedRectGradient, BoomPalette.Rgb(26, 22, 72, 185), true);
-            rowSound.rectTransform.PlaceInCenter(new Vector2(0f, 304f), new Vector2(880f, 148f));
-            UiStyle.GlossAndOutline(rowSound, new Vector2(880f, 148f), BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.24f), 0.05f);
-            Image rowVib = UiKit.NewImage(_settingsCard, "SettingsRowVibration", ProcSprites.RoundedRectGradient, BoomPalette.Rgb(26, 22, 72, 185), true);
-            rowVib.rectTransform.PlaceInCenter(new Vector2(0f, 142f), new Vector2(880f, 148f));
-            UiStyle.GlossAndOutline(rowVib, new Vector2(880f, 148f), BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.22f), 0.045f);
+            // Row plates behind the three toggles (sound, vibration, effects).
+            float[] rowY = { 356f, 214f, 72f };
+            string[] rowNames = { "SettingsRowSound", "SettingsRowVibration", "SettingsRowEffects" };
+            for (int i = 0; i < rowY.Length; i++)
+            {
+                Image row = UiKit.NewImage(_settingsCard, rowNames[i], ProcSprites.RoundedRectGradient, BoomPalette.Rgb(26, 22, 72, 185), true);
+                row.rectTransform.PlaceInCenter(new Vector2(0f, rowY[i]), new Vector2(880f, 132f));
+                UiStyle.GlossAndOutline(row, new Vector2(880f, 132f), BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.24f), 0.05f);
+            }
 
-            Text soundLabel = UiKit.NewText(_settingsCard, "SettingsSoundLabel", "SOUND", 40, BoomPalette.TextMain, TextAnchor.MiddleLeft, FontStyle.Bold);
-            soundLabel.rectTransform.PlaceInCenter(new Vector2(-205f, 334f), new Vector2(430f, 52f));
-            Text soundNote = UiKit.NewText(_settingsCard, "SettingsSoundNote", "Taps, bursts, jingles and ambient music", 24, BoomPalette.TextCaption, TextAnchor.MiddleLeft);
-            soundNote.rectTransform.PlaceInCenter(new Vector2(-205f, 288f), new Vector2(450f, 34f));
-            _soundButton = MakeButton(_settingsCard, "SoundToggle", "ON", 46, new Vector2(262f, 304f), new Vector2(300f, 124f),
-                PrimaryBlue, PrimaryInk, new Vector2(0f, -10f), PrimaryShadow);
+            Text soundLabel = UiKit.NewText(_settingsCard, "SettingsSoundLabel", "SOUND", 38, BoomPalette.TextMain, TextAnchor.MiddleLeft, FontStyle.Bold);
+            soundLabel.rectTransform.PlaceInCenter(new Vector2(-205f, rowY[0] + 24f), new Vector2(440f, 46f));
+            Text soundNote = UiKit.NewText(_settingsCard, "SettingsSoundNote", "Taps, bursts, jingles and ambient music", 23, BoomPalette.TextCaption, TextAnchor.MiddleLeft);
+            soundNote.rectTransform.PlaceInCenter(new Vector2(-205f, rowY[0] - 21f), new Vector2(450f, 32f));
+            _soundButton = MakeButton(_settingsCard, "SoundToggle", "ON", 44, new Vector2(268f, rowY[0]), new Vector2(292f, 108f),
+                PrimaryBlue, PrimaryInk, new Vector2(0f, -9f), PrimaryShadow);
 
-            Text vibLabel = UiKit.NewText(_settingsCard, "SettingsVibrationLabel", "VIBRATION", 40, BoomPalette.TextMain, TextAnchor.MiddleLeft, FontStyle.Bold);
-            vibLabel.rectTransform.PlaceInCenter(new Vector2(-205f, 172f), new Vector2(430f, 52f));
-            Text vibNote = UiKit.NewText(_settingsCard, "SettingsVibrationNote", "Haptic pulse on bursts and big chains", 24, BoomPalette.TextCaption, TextAnchor.MiddleLeft);
-            vibNote.rectTransform.PlaceInCenter(new Vector2(-205f, 126f), new Vector2(450f, 34f));
-            _vibrationButton = MakeButton(_settingsCard, "VibrationToggle", "ON", 46, new Vector2(262f, 142f), new Vector2(300f, 124f),
-                PrimaryBlue, PrimaryInk, new Vector2(0f, -10f), PrimaryShadow);
+            Text vibLabel = UiKit.NewText(_settingsCard, "SettingsVibrationLabel", "VIBRATION", 38, BoomPalette.TextMain, TextAnchor.MiddleLeft, FontStyle.Bold);
+            vibLabel.rectTransform.PlaceInCenter(new Vector2(-205f, rowY[1] + 24f), new Vector2(440f, 46f));
+            Text vibNote = UiKit.NewText(_settingsCard, "SettingsVibrationNote", "Haptic pulse on bursts and big chains", 23, BoomPalette.TextCaption, TextAnchor.MiddleLeft);
+            vibNote.rectTransform.PlaceInCenter(new Vector2(-205f, rowY[1] - 21f), new Vector2(450f, 32f));
+            _vibrationButton = MakeButton(_settingsCard, "VibrationToggle", "ON", 44, new Vector2(268f, rowY[1]), new Vector2(292f, 108f),
+                PrimaryBlue, PrimaryInk, new Vector2(0f, -9f), PrimaryShadow);
 
-            _exportButton = MakeButton(_settingsCard, "ExportStats", "EXPORT STATS", 40, new Vector2(0f, -34f), new Vector2(820f, 140f),
+            Text fxLabel = UiKit.NewText(_settingsCard, "SettingsEffectsLabel", "EFFECTS", 38, BoomPalette.TextMain, TextAnchor.MiddleLeft, FontStyle.Bold);
+            fxLabel.rectTransform.PlaceInCenter(new Vector2(-205f, rowY[2] + 24f), new Vector2(440f, 46f));
+            Text fxNote = UiKit.NewText(_settingsCard, "SettingsEffectsNote", "FULL for neon glow, LITE for calmer motion", 23, BoomPalette.TextCaption, TextAnchor.MiddleLeft);
+            fxNote.rectTransform.PlaceInCenter(new Vector2(-205f, rowY[2] - 21f), new Vector2(460f, 32f));
+            _effectsButton = MakeButton(_settingsCard, "EffectsToggle", "FULL", 40, new Vector2(268f, rowY[2]), new Vector2(292f, 108f),
+                PrimaryBlue, PrimaryInk, new Vector2(0f, -9f), PrimaryShadow);
+
+            _exportButton = MakeButton(_settingsCard, "ExportStats", "EXPORT STATS", 40, new Vector2(0f, -74f), new Vector2(820f, 124f),
                 BoomPalette.Rgb(30, 26, 86, 255), BoomPalette.Rgb(220, 230, 255, 255));
 
-            _resetButton = MakeButton(_settingsCard, "ResetProgress", "RESET PROGRESS", 40, new Vector2(0f, -196f), new Vector2(820f, 140f),
+            _resetButton = MakeButton(_settingsCard, "ResetProgress", "RESET PROGRESS", 40, new Vector2(0f, -208f), new Vector2(820f, 124f),
                 BoomPalette.Rgb(100, 38, 58, 255), BoomPalette.Rgb(255, 208, 204, 255));
             Text resetNote = UiKit.NewText(_settingsCard, "SettingsResetNote", "Clears scores, achievements, streaks, stats and tips", 26, BoomPalette.TextCaption, TextAnchor.MiddleCenter);
-            resetNote.rectTransform.PlaceInCenter(new Vector2(0f, -292f), new Vector2(860f, 36f));
+            resetNote.rectTransform.PlaceInCenter(new Vector2(0f, -296f), new Vector2(860f, 36f));
 
-            _settingsCloseButton = MakeButton(_settingsCard, "SettingsClose", "BACK", 46, new Vector2(0f, -392f), new Vector2(780f, 150f),
+            _settingsCloseButton = MakeButton(_settingsCard, "SettingsClose", "BACK", 46, new Vector2(0f, -394f), new Vector2(780f, 142f),
                 PrimaryBlue, PrimaryInk, new Vector2(0f, -11f), PrimaryShadow, true);
 
-            Text version = UiKit.NewText(_settingsCard, "SettingsVersion", "CHAINOKU   •   ALPHA 0.8", 26, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.70f), TextAnchor.MiddleCenter, FontStyle.Bold);
-            version.rectTransform.PlaceInCenter(new Vector2(0f, -496f), new Vector2(840f, 34f));
+            Text version = UiKit.NewText(_settingsCard, "SettingsVersion", "CHAINOKU   •   ALPHA 0.9", 26, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.70f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            version.rectTransform.PlaceInCenter(new Vector2(0f, -500f), new Vector2(840f, 34f));
         }
 
         // ------------------------------------------------------------------ profile page (stats, recent runs, achievements, themes)
@@ -677,11 +689,12 @@ namespace BoomChain.View
 
             Color col = stone ? BoomPalette.StoneFill : BoomPalette.ForValue(number);
 
-            Image soft = UiKit.NewImage(root, id + "Soft", ProcSprites.Shadow, new Color(0.01f, 0.02f, 0.06f, 0.55f), true);
+            Image soft = UiKit.NewImage(root, id + "Soft", ProcSprites.Shadow, new Color(0.01f, 0.01f, 0.05f, 0.55f), true);
             soft.rectTransform.PlaceInCenter(new Vector2(0f, -size * 0.12f), new Vector2(size + 92f, size + 92f));
 
-            Image glow = UiKit.NewImage(root, id + "Glow", ProcSprites.Glow, BoomPalette.WithAlpha(col, 0.32f));
-            glow.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(size * 1.85f, size * 1.85f));
+            Image glow = UiKit.NewImage(root, id + "Glow", ProcSprites.Glow,
+                BoomPalette.WithAlpha(stone ? BoomPalette.Tile3Cool : col, stone ? 0.18f : 0.34f));
+            glow.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(size * 1.95f, size * 1.95f));
 
             if (ring)
             {
@@ -689,30 +702,23 @@ namespace BoomChain.View
                 ringImg.rectTransform.PlaceInCenter(new Vector2(0f, 1f), new Vector2(size + 30f, size + 30f));
             }
 
-            Image hex = UiKit.NewImage(root, id + "Hex", ProcSprites.Hex, col);
+            Image hex = UiKit.NewImage(root, id + "Hex", stone ? ProcSprites.Rock : ProcSprites.Gem(col), Color.white);
             hex.rectTransform.PlaceInCenter(new Vector2(0f, size * 0.012f), new Vector2(size, size));
 
-            Image gloss = UiKit.NewImage(root, id + "Gloss", ProcSprites.Glow, new Color(1f, 1f, 1f, 0.22f));
-            gloss.rectTransform.PlaceInCenter(new Vector2(-size * 0.15f, size * 0.18f), new Vector2(size * 0.46f, size * 0.46f));
-
-            if (stone)
-            {
-                Image inset = UiKit.NewImage(root, id + "Inset", ProcSprites.Hex, BoomPalette.StoneInset);
-                inset.rectTransform.PlaceInCenter(new Vector2(0f, size * 0.012f), new Vector2(size * 0.5f, size * 0.5f));
-                return root;
-            }
+            if (stone) return root;
 
             if (bomb)
             {
                 Image rim = UiKit.NewImage(root, id + "Rim", ProcSprites.HexOutline, BoomPalette.WithAlpha(BoomPalette.BombGold, 0.97f));
                 rim.rectTransform.PlaceInCenter(new Vector2(0f, size * 0.012f), new Vector2(size - 4f, size - 4f));
-                Image badge = UiKit.NewImage(root, id + "Badge", ProcSprites.RoundedRect, BoomPalette.BombGold, true);
-                badge.rectTransform.PlaceInCenter(new Vector2(0f, -size * 0.25f), new Vector2(size * 0.60f, size * 0.33f));
-                Text badgeText = UiKit.NewText(root, id + "BadgeText", "×2", Mathf.RoundToInt(size * 0.23f), BoomPalette.NumberInk, TextAnchor.MiddleCenter, FontStyle.Bold);
-                badgeText.rectTransform.PlaceInCenter(new Vector2(0f, -size * 0.25f), new Vector2(size * 0.60f, size * 0.33f));
+                Image badge = UiKit.NewImage(root, id + "Badge", ProcSprites.RoundedRectGradient, BoomPalette.BombGold, true);
+                badge.rectTransform.PlaceInCenter(new Vector2(0f, -size * 0.25f), new Vector2(size * 0.64f, size * 0.36f));
+                UiStyle.GlossAndOutline(badge, new Vector2(size * 0.64f, size * 0.36f), new Color(1f, 1f, 1f, 0.45f), 0.10f);
+                Text badgeText = UiKit.NewText(root, id + "BadgeText", "×2", Mathf.RoundToInt(size * 0.24f), BoomPalette.NumberInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+                badgeText.rectTransform.PlaceInCenter(new Vector2(0f, -size * 0.25f), new Vector2(size * 0.64f, size * 0.36f));
             }
 
-            int fontSize = Mathf.RoundToInt(size * (bomb ? 0.38f : 0.46f));
+            int fontSize = Mathf.RoundToInt(size * (bomb ? 0.38f : 0.47f));
             Text num = UiKit.NewText(root, id + "Num", number.ToString(), fontSize, BoomPalette.NumberInk, TextAnchor.MiddleCenter, FontStyle.Bold);
             num.rectTransform.PlaceInCenter(new Vector2(0f, bomb ? size * 0.07f : size * 0.008f), new Vector2(size, size * 0.85f));
             return root;
@@ -842,6 +848,16 @@ namespace BoomChain.View
             _vibrationButton.Label.color = on ? PrimaryInk : BoomPalette.Rgb(200, 214, 245, 255);
         }
 
+        /// <summary>LITE effects toggle: FULL = neon motion, LITE = calmer static look for weaker phones.</summary>
+        public void SetEffects(bool reduceFx)
+        {
+            if (_effectsButton == null) return;
+            _effectsButton.Label.text = reduceFx ? "LITE" : "FULL";
+            _effectsButton.Label.fontSize = reduceFx ? 42 : 40;
+            _effectsButton.Background.color = reduceFx ? BoomPalette.Rgb(52, 46, 98, 255) : PrimaryBlue;
+            _effectsButton.Label.color = reduceFx ? BoomPalette.Gold : PrimaryInk;
+        }
+
         /// <summary>Sub-line of the DAILY CHALLENGE button (tries left / best / countdown).</summary>
         public void SetDaily(string info)
         {
@@ -940,6 +956,7 @@ namespace BoomChain.View
         private void Update()
         {
             if (!Visible) return;
+            if (BoomSettings.ReduceEffects) return; // LITE mode: static menu, no orbit/twinkle animation
             float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             _menuTime += dt;
 

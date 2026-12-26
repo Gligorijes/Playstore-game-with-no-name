@@ -1,4 +1,4 @@
-# Chainoku — alpha 0.8
+# Chainoku — alpha 0.9
 
 > **Ime:** igra za sada ostaje **Chainoku** (radni brend; konačno ime se bira kasnije, na osnovu igre).
 > Interna imena u kodu (folder `Assets/BoomChain`, namespace-ovi `BoomChain.*`, klase `BoomApp`…)
@@ -8,11 +8,12 @@
 
 Tap-only endless puzzle sa **lančanim reakcijama**, po ugledu na Block Blast ritam: tabla se čistiš
 tap po tap, svaka sledeća tabla je veća, a niz čistih čišćenja gradi **streak** koji multiplikuje
-bonus. **Alpha 0.8 je galaktički neon reskin cele igre**: nova svemirska paleta, nebula pozadina,
-zvezdano polje koje treperi, orbite sa planetama, kristalni gemovi sa neonskim sjajem i novi
-prstenasti efekti eksplozija — preko svega iz alpha 0.7.
+bonus. **Alpha 0.9** dodaje ručno polirane kristalne gemove (fasetirani crown + svetla unutrašnja
+ploča, bevel, rim svetlo i odblesci), asteroid kamenje sa kraterima, **LITE** režim efekata,
+**safe-area** raspored za telefone sa notčom/gesture barom i **Highlight** end-card na kraju
+replay-a najboljeg lanca — preko svega iz alpha 0.8 (galaktički neon reskin).
 
-## Preview (alpha 0.8)
+## Preview (alpha 0.9)
 
 **Web preview sa screenshotovima i download linkovima:** https://gligorijes.github.io/Playstore-game-with-no-name/
 
@@ -20,12 +21,45 @@ prstenasti efekti eksplozija — preko svega iz alpha 0.7.
 |---|---|---|
 | ![Glavni meni](docs/screenshots/menu.png) | ![Tutorijal](docs/screenshots/tutorial.png) | ![Partija](docs/screenshots/gameplay.png) |
 
-| Level clear | Profil | Game Over |
+| Level clear | Replay Highlight | Profil |
 |---|---|---|
-| ![Level clear](docs/screenshots/clear.png) | ![Profil](docs/screenshots/profile.png) | ![Game Over](docs/screenshots/gameover.png) |
+| ![Level clear](docs/screenshots/clear.png) | ![Replay Highlight](docs/screenshots/highlight.png) | ![Profil](docs/screenshots/profile.png) |
+
+| Settings (LITE) | Game Over |
+|---|---|
+| ![Settings](docs/screenshots/settings.png) | ![Game Over](docs/screenshots/gameover.png) |
 
 - **Android APK (test):** [`Build/Android/Chainoku.apk`](Build/Android/Chainoku.apk)
-- **Windows build:** [`Build/Chainoku-0.8.0-Windows.zip`](Build/Chainoku-0.8.0-Windows.zip)
+- **Windows build:** [`Build/Chainoku-0.9.0-Windows.zip`](Build/Chainoku-0.9.0-Windows.zip)
+
+## Šta je novo u alpha 0.9 (gem art + phone-ready polish)
+
+1. **Novi kristalni gemovi (full-colour proceduralna umetnost)** — svaki gem se sada generiše kao
+   pravi fasetirani kristal: šest crown faseta oko svetle unutrašnje ploče (table), zakošeni bevel,
+   svetli rim sa gornje strane, duboka indigo senka dole, mutni odsjaj i mali četvorokraki glint.
+   Boje su življe: 4 = electric cyan, 3 = neon violet, 2 = **tangerine** (sada se jasno razlikuje
+   od zlatnih bombi), 1 = hot magenta. Isti spriteovi se koriste na tabli, u meniju, HOW TO PLAY
+   mini-gemovima i u tutorial kartici.
+2. **Bombe i kamenje** — zlatne ×2 bombe su dobile svetliji zlatni bezel i veći, sjajniji `×2`
+   bedž; kamenje je sada tamni fasetirani **asteroid** sa kraterima (tamna činija + osvetljeni
+   rub) i hladnim violet rim svetlom, umesto ravne sive ploče.
+3. **LITE režim efekata** — u SETTINGS je dodato treće dugme `EFFECTS: FULL / LITE` (pamti se kao
+   `Chainoku.ReduceFx`). LITE smanjuje zvezdano polje (34 umesto 84 zvezde), zamrzava orbit/glow
+   animacije u meniju, isključuje screen shake, bljesak i MEGA CHAIN prstenove, smanjuje broj
+   iskrica i shardova i stišava halo — korisno za slabije telefone, bateriju i osetljivost na
+   svetlost. FULL vraća pun neon doživljaj.
+4. **Safe area za telefone** — HUD i meni se sidre unutar `Screen.safeArea`, pa gornje kartice ne
+   idu pod kameru/notch, a donja dugmad ne ulaze u gesture bar; raspored se automatski osvežava
+   ako se safe area promeni. Na desktopu i u test runneru (gde je safe area = ceo ekran) izgled je
+   nepromenjen.
+5. **Replay Highlight end-card** — posle najboljeg lanca replay se završava klip-format karticom:
+   `CHAINOKU • HIGHLIGHT`, veliki `BEST CHAIN ×N`, `ROUND N • N GEMS IN ONE TAP`, `SCORE N`,
+   zlatni `CAN YOU BEAT IT?` bedž i `TAP TO CONTINUE`. Savršeno za snimanje ekrana za TikTok/Shorts;
+   tap i dalje preskače replay, a statistika se ne menja.
+6. **Ekran ne spava tokom partije** — u toku runa je `Screen.sleepTimeout = NeverSleep`, a u meniju
+   se vraća na sistemsko podešavanje.
+7. **Verzija i testovi** — `0.9.0` (versionCode 9), EditMode **29/29**, PlayMode **23/23**;
+   layout test sada proverava i nove Settings redove i Highlight end-card.
 
 ## Šta je novo u alpha 0.8 (galaktički neon reskin)
 
@@ -386,7 +420,9 @@ BoomChain/
   Assets/Plugins/Android/AndroidManifest.xml   VIBRATE dozvola (bez INTERNET-a)
   Tools/analyze_stats.ps1      offline analiza chainoku_stats.jsonl
   Tools/play_store_listing.md  ASO paket (EN/SR opisi, Data safety, checklista)
+  docs/                        GitHub Pages preview (index.html) + screenshots/
   Build/Windows/               Chainoku.exe (Windows prototip, ~85 MB folder)
+  Build/Chainoku-0.9.0-Windows.zip  Windows build za download (31.5 MB)
   Build/Android/               Chainoku.apk (35.9 MB, testeri) + Chainoku.aab (35.8 MB, Play)
   README.md
 ```
@@ -430,23 +466,27 @@ sesiji provereno: skor/nivo/daily used/streak/tema se vraćaju posle restarta). 
 traje 0.25 s u batch-u (1.8 s u exe-u). PlayMode runner je 640×480 pejzaž, pa testovi koji tapkaju
 polja privremeno sakriju HUD dugmad.
 
-## Ručna verifikacija alpha 0.8 (Windows exe)
+## Ručna verifikacija alpha 0.9 (Windows exe)
 
-- **Novi galaktički neon reskin** proveren kroz `PrintWindow` screenshot-ove (360×640 prozor) iz
-  finalnog builda: glavni meni (nebula pozadina, zvezdano polje, orbit prstenovi + planetice oko
-  grba, novi tagline i dugmad), HOW TO PLAY, SETTINGS, PROFILE (nove palete tema i halo na
-  karticama), tutorijal (neonski gemovi, zlatni prsten markera), warmup tabla, clear/burst sa
-  zvezdanom prašinom, RESCUE i GAME OVER paneli (novi halo + cyan border + konfete u novoj paleti),
-  Daily tabla i PAUZA. Screenshotovi su u `docs/screenshots/` (menu, tutorial, gameplay, clear,
-  profile, gameover).
-- `Chainoku.apk` manifest proveren `aapt2`: `com.hexflow.chainoku`, versionName **0.8.0**,
-  versionCode **8**, targetSdk 36, native-code `arm64-v8a` + `armeabi-v7a`, dozvole samo `VIBRATE`
+- **Novi gem art** proveren kroz `PrintWindow` screenshot-ove (360×640 i 450×800 prozor) iz finalnog
+  builda: glavni meni i HOW TO PLAY sa novim mini-gemovima, tutorijal (fasetirani 2/3/1 kristali sa
+  bakarnim/zlatnim odsjajem i markerom), warmup tabla, nivo 5 (cyan 4, violet 3, tangerine 2,
+  zlatni ×2 bezel bombe i tamni asteroidi sa kraterima), burst sa prstenovima i zvezdanom prašinom,
+  `SETTINGS` sa tri reda (SOUND / VIBRATION / EFFECTS FULL→LITE→FULL), LITE rebuild canvasa,
+  PROFILE, GAME OVER i **Replay Highlight** end-card (`CHAINOKU • HIGHLIGHT`, `BEST CHAIN ×19`,
+  score, `CAN YOU BEAT IT?`). Screenshotovi su u `docs/screenshots/` (menu, howto, tutorial,
+  gameplay, clear, highlight, profile, settings, gameover).
+- `Chainoku.apk` manifest proveren `aapt2`: `com.hexflow.chainoku`, versionName **0.9.0**,
+  versionCode **9**, targetSdk 36, native-code `arm64-v8a` + `armeabi-v7a`, dozvole samo `VIBRATE`
   (+ interni `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), label `Chainoku`; **nema INTERNET dozvole**.
-- Starija funkcionalna verifikacija (0.7) i dalje važi: tutorijal, warmup, bomba/stone saveti,
+- Safe-area sidrenje je provereno na desktopu i u PlayMode layout testu (gde je safe area = ceo
+  ekran); pravi notch/gesture-bar test tek sledi na telefonu. LITE perzistencija (`Chainoku.ReduceFx`)
+  radi kao i ostale opcije preko `PlayerPrefs`; u batch testovima `SaveEnabled=false`.
+- Starija funkcionalna verifikacija (0.7/0.8) i dalje važi: tutorijal, warmup, bomba/stone saveti,
   Save/restore profila, Daily tok, SHARE, REPLAY, teme, haptika/muzika; EditMode **29/29** i
-  PlayMode **23/23** prolaze i posle reskin-a.
+  PlayMode **23/23** prolaze.
 
-## Ograničenja alpha 0.8
+## Ograničenja alpha 0.9
 
 - Profil je **lokalan** (PlayerPrefs): nema naloga, cloud save-a, globalnih rang lista; Daily je
   „isti seed za sve“, ali nema servera koji čuva rezultate. Datum se uzima sa lokalnog sata uređaja
@@ -457,8 +497,8 @@ polja privremeno sakriju HUD dugmad.
   pokrenuti na pravom Android uređaju** u ovoj sesiji (nije bilo priključenog telefona). JNI
   pozivi su u try/catch i imaju clipboard fallback; prvi pravi test je na testerovom telefonu.
 - Muzika je proceduralna (dva loop klipa); jačina/ukus se mogu podesiti posle slušanja na telefonu.
-- Nema posebnog „reduce motion“ / „fewer animations“ podešavanja, nema lokalizacije UI-ja (UI je
-  na engleskom; Play listing ima EN i SR tekst u `Tools/play_store_listing.md`).
+- Postoji **LITE** režim efekata (SETTINGS → EFFECTS), ali nema odvojenog „reduce transparency“ niti
+  lokalizacije UI-ja (UI je na engleskom; Play listing ima EN i SR tekst u `Tools/play_store_listing.md`).
 - Random oblici žive unutar radijusa 4 (61 polje), maksimalno 46 polja; egzaktni solver samo do 19
   gemova, veće table koriste planer.
 - `Chainoku.aab` je potpisan debug ključem; za Play upload treba release keystore. **iOS build
@@ -479,5 +519,5 @@ polja privremeno sakriju HUD dugmad.
 4. **Monetizacija tek kad korisnik kaže** (posle podataka o retenciji): prava rewarded reklama na
    WATCH AD (samo klasična partija, nikad Daily), eventualno „remove ads“ IAP; tada ažurirati Ads
    deklaraciju u Play Console.
-5. **Opciono iz F**: lokalizacija UI-ja (sr/en), „fewer animations“ prekidač, iOS kad se plati
+5. **Opciono iz F**: lokalizacija UI-ja (sr/en), dodatni režimi (Challenge Mode / kolekcija), iOS kad se plati
    Apple Developer ($99).

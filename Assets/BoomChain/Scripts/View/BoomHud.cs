@@ -93,6 +93,18 @@ namespace BoomChain.View
         private Coroutine _tutorialPopCo;
         private bool _tutorialVisible;
 
+        // clip-friendly replay end card (watermark + best chain + "can you beat it?" badge)
+        private RectTransform _replayEndRoot;
+        private CanvasGroup _replayEndGroup;
+        private Text _replayEndBrand;
+        private Text _replayEndTitle;
+        private Text _replayEndTitleShadow;
+        private Text _replayEndSub;
+        private Text _replayEndSubShadow;
+        private Text _replayEndScore;
+        private Text _replayEndScoreShadow;
+        private Coroutine _replayEndCo;
+
         public HudButton HintButton { get { return _hintButton; } }
         public HudButton RestartButton { get { return _restartButton; } }
         public HudButton SkipButton { get { return _skipButton; } }
@@ -106,6 +118,7 @@ namespace BoomChain.View
         public HudButton OverlayShareButton { get { return _overlayShare; } }
         public HudButton TutorialSkipButton { get { return _tutorialSkipButton; } }
         public bool TutorialCardVisible { get { return _tutorialVisible; } }
+        public bool ReplayEndVisible { get { return _replayEndRoot != null && _replayEndRoot.gameObject.activeSelf; } }
         public bool OverlayActive { get; private set; }
         public OverlayKind Overlay { get; private set; }
         public bool AdActive { get { return _adActive; } }
@@ -212,8 +225,8 @@ namespace BoomChain.View
             tutAccent.rectTransform.PlaceInCenter(new Vector2(-440f, 0f), new Vector2(10f, 92f));
             Image tutIconGlow = UiKit.NewImage(_tutorialRoot, "TutorialIconGlow", ProcSprites.Glow, BoomPalette.WithAlpha(BoomPalette.Gold, 0.30f));
             tutIconGlow.rectTransform.PlaceInCenter(new Vector2(-394f, 0f), new Vector2(108f, 108f));
-            Image tutIcon = UiKit.NewImage(_tutorialRoot, "TutorialGem", ProcSprites.Hex, BoomPalette.Tile2Warm);
-            tutIcon.rectTransform.PlaceInCenter(new Vector2(-394f, 0f), new Vector2(58f, 58f));
+            Image tutIcon = UiKit.NewImage(_tutorialRoot, "TutorialGem", ProcSprites.Gem(BoomPalette.Tile2Warm), Color.white);
+            tutIcon.rectTransform.PlaceInCenter(new Vector2(-394f, 0f), new Vector2(62f, 62f));
             _tutorialTitleShadow = UiKit.NewText(_tutorialRoot, "TutorialTitleShadow", "", 42, UiStyle.ShadowColor(0.5f), TextAnchor.MiddleCenter, FontStyle.Bold);
             _tutorialTitleShadow.rectTransform.PlaceInCenter(new Vector2(-30f, 20f), new Vector2(660f, 54f));
             _tutorialTitle = UiKit.NewText(_tutorialRoot, "TutorialTitle", "", 42, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -285,6 +298,7 @@ namespace BoomChain.View
             _celebrateLayer = UiKit.Rect("Celebrate", root).AnchorStretch();
 
             BuildToast(root);
+            BuildReplayEndCard(root);
         }
 
         private void BuildToast(RectTransform root)
@@ -310,6 +324,105 @@ namespace BoomChain.View
             _toastText = UiKit.NewText(_toastRoot, "ToastText", "", 28, BoomPalette.TextMain, TextAnchor.MiddleCenter);
             _toastText.rectTransform.PlaceInCenter(new Vector2(20f, -25f), new Vector2(790f, 40f));
             _toastRoot.gameObject.SetActive(false);
+        }
+
+        private void BuildReplayEndCard(RectTransform root)
+        {
+            _replayEndRoot = UiKit.Rect("ReplayEndCard", root).AnchorStretch();
+            _replayEndGroup = _replayEndRoot.gameObject.AddComponent<CanvasGroup>();
+            _replayEndGroup.blocksRaycasts = false;
+            _replayEndGroup.interactable = false;
+
+            Image wash = UiKit.NewImage(_replayEndRoot, "ReplayEndWash", ProcSprites.Glow, new Color(0.016f, 0.010f, 0.060f, 0.94f));
+            wash.rectTransform.PlaceInCenter(new Vector2(0f, 20f), new Vector2(1600f, 1600f));
+            Image aura = UiKit.NewImage(_replayEndRoot, "ReplayEndAura", ProcSprites.Glow, BoomPalette.WithAlpha(BoomPalette.Tile3Cool, 0.26f));
+            aura.rectTransform.PlaceInCenter(new Vector2(0f, 60f), new Vector2(1260f, 760f));
+
+            _replayEndBrand = UiKit.NewText(_replayEndRoot, "ReplayEndBrand", "CHAINOKU  •  HIGHLIGHT", 28, BoomPalette.NeonCyan, TextAnchor.MiddleCenter, FontStyle.Bold);
+            _replayEndBrand.rectTransform.PlaceInCenter(new Vector2(0f, 316f), new Vector2(920f, 44f));
+            UiStyle.TextShadow(_replayEndBrand, new Vector2(0f, -3f), 0.55f);
+
+            _replayEndTitleShadow = UiKit.NewText(_replayEndRoot, "ReplayEndTitleShadow", "", 94, new Color(0.01f, 0.01f, 0.04f, 0.86f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            _replayEndTitleShadow.rectTransform.PlaceInCenter(new Vector2(0f, 178f), new Vector2(1020f, 124f));
+            _replayEndTitle = UiKit.NewText(_replayEndRoot, "ReplayEndTitle", "", 94, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            _replayEndTitle.rectTransform.PlaceInCenter(new Vector2(0f, 186f), new Vector2(1020f, 124f));
+
+            _replayEndSubShadow = UiKit.NewText(_replayEndRoot, "ReplayEndSubShadow", "", 36, new Color(0.01f, 0.01f, 0.04f, 0.78f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            _replayEndSubShadow.rectTransform.PlaceInCenter(new Vector2(0f, 86f), new Vector2(980f, 54f));
+            _replayEndSub = UiKit.NewText(_replayEndRoot, "ReplayEndSub", "", 36, BoomPalette.TextMain, TextAnchor.MiddleCenter, FontStyle.Bold);
+            _replayEndSub.rectTransform.PlaceInCenter(new Vector2(0f, 90f), new Vector2(980f, 54f));
+
+            _replayEndScoreShadow = UiKit.NewText(_replayEndRoot, "ReplayEndScoreShadow", "", 46, new Color(0.01f, 0.01f, 0.04f, 0.78f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            _replayEndScoreShadow.rectTransform.PlaceInCenter(new Vector2(0f, 20f), new Vector2(900f, 62f));
+            _replayEndScore = UiKit.NewText(_replayEndRoot, "ReplayEndScore", "", 46, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            _replayEndScore.rectTransform.PlaceInCenter(new Vector2(0f, 24f), new Vector2(900f, 62f));
+
+            Image badge = UiKit.NewImage(_replayEndRoot, "ReplayEndBadge", ProcSprites.RoundedRectGradient, BoomPalette.Gold, true);
+            badge.rectTransform.PlaceInCenter(new Vector2(0f, -76f), new Vector2(520f, 88f));
+            UiStyle.GlossAndOutline(badge, new Vector2(520f, 88f), BoomPalette.WithAlpha(Color.white, 0.55f), 0.12f);
+            Text badgeText = UiKit.NewText(_replayEndRoot, "ReplayEndBadgeText", "CAN YOU BEAT IT?", 38, BoomPalette.NumberInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            badgeText.rectTransform.PlaceInCenter(new Vector2(0f, -76f), new Vector2(500f, 62f));
+
+            Text hint = UiKit.NewText(_replayEndRoot, "ReplayEndHint", "TAP TO CONTINUE", 26, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.85f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            hint.rectTransform.PlaceInCenter(new Vector2(0f, -166f), new Vector2(720f, 40f));
+
+            _replayEndRoot.gameObject.SetActive(false);
+        }
+
+        /// <summary>End card shown for a moment after the best-chain replay (clip-friendly title + watermark).</summary>
+        public void ShowReplayEndCard(string title, string sub, string score)
+        {
+            if (_replayEndRoot == null) return;
+            string t = title ?? string.Empty;
+            string s = sub ?? string.Empty;
+            string sc = score ?? string.Empty;
+            if (_replayEndTitle != null) _replayEndTitle.text = t;
+            if (_replayEndTitleShadow != null) _replayEndTitleShadow.text = t;
+            if (_replayEndSub != null) _replayEndSub.text = s;
+            if (_replayEndSubShadow != null) _replayEndSubShadow.text = s;
+            if (_replayEndScore != null) _replayEndScore.text = sc;
+            if (_replayEndScoreShadow != null) _replayEndScoreShadow.text = sc;
+            _replayEndRoot.gameObject.SetActive(true);
+            if (_replayEndCo != null) StopCoroutine(_replayEndCo);
+            _replayEndCo = null;
+            _replayEndGroup.alpha = 0f;
+            _replayEndRoot.localScale = Vector3.one * 0.88f;
+            if (isActiveAndEnabled)
+            {
+                _replayEndCo = StartCoroutine(ReplayEndIn());
+            }
+            else
+            {
+                _replayEndGroup.alpha = 1f;
+                _replayEndRoot.localScale = Vector3.one;
+            }
+        }
+
+        private IEnumerator ReplayEndIn()
+        {
+            yield return UiKit.Tween(0.24f, k =>
+            {
+                if (_replayEndGroup != null) _replayEndGroup.alpha = k;
+                if (_replayEndRoot != null) _replayEndRoot.localScale = Vector3.one * Mathf.LerpUnclamped(0.88f, 1f, k);
+            }, UiKit.EaseOutBack);
+            if (_replayEndGroup != null) _replayEndGroup.alpha = 1f;
+            if (_replayEndRoot != null) _replayEndRoot.localScale = Vector3.one;
+            _replayEndCo = null;
+        }
+
+        public void HideReplayEndCard()
+        {
+            if (_replayEndCo != null)
+            {
+                StopCoroutine(_replayEndCo);
+                _replayEndCo = null;
+            }
+            if (_replayEndRoot != null)
+            {
+                _replayEndRoot.gameObject.SetActive(false);
+                _replayEndRoot.localScale = Vector3.one;
+                if (_replayEndGroup != null) _replayEndGroup.alpha = 1f;
+            }
         }
 
         private void BuildAdOverlay(RectTransform root)
@@ -359,6 +472,7 @@ namespace BoomChain.View
 
         private void Update()
         {
+            if (BoomSettings.ReduceEffects) return;
             _hudTime += Time.unscaledDeltaTime;
             if (_levelGlow != null && _levelGlow.gameObject.activeInHierarchy)
             {

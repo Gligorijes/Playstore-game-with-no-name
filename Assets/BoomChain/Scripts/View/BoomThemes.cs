@@ -36,7 +36,7 @@ namespace BoomChain.View
             {
                 Name = BoomThemeRules.Names[0], RequiredDailyStreak = BoomThemeRules.RequiredDailyStreak(0),
                 RequiredAchievements = BoomThemeRules.RequiredAchievements(0), UnlockText = BoomThemeRules.UnlockTexts[0],
-                Tile4 = C(0.18f, 0.90f, 1.00f), Tile3 = C(0.47f, 0.42f, 1.00f), Tile2 = C(1.00f, 0.78f, 0.24f), Tile1 = C(1.00f, 0.24f, 0.58f),
+                Tile4 = C(0.18f, 0.90f, 1.00f), Tile3 = C(0.47f, 0.42f, 1.00f), Tile2 = C(1.00f, 0.64f, 0.16f), Tile1 = C(1.00f, 0.24f, 0.58f),
                 Gold = C(1.00f, 0.86f, 0.45f), BombGold = C(1.00f, 0.85f, 0.32f),
                 BgBottom = C(0.035f, 0.022f, 0.100f), BgTop = C(0.150f, 0.075f, 0.330f)
             },
@@ -44,7 +44,7 @@ namespace BoomChain.View
             {
                 Name = BoomThemeRules.Names[1], RequiredDailyStreak = BoomThemeRules.RequiredDailyStreak(1),
                 RequiredAchievements = BoomThemeRules.RequiredAchievements(1), UnlockText = BoomThemeRules.UnlockTexts[1],
-                Tile4 = C(0.44f, 0.56f, 1.00f), Tile3 = C(0.98f, 0.36f, 0.70f), Tile2 = C(1.00f, 0.68f, 0.26f), Tile1 = C(1.00f, 0.26f, 0.40f),
+                Tile4 = C(0.44f, 0.56f, 1.00f), Tile3 = C(0.98f, 0.36f, 0.70f), Tile2 = C(1.00f, 0.66f, 0.20f), Tile1 = C(1.00f, 0.26f, 0.40f),
                 Gold = C(1.00f, 0.88f, 0.58f), BombGold = C(1.00f, 0.92f, 0.52f),
                 BgBottom = C(0.090f, 0.025f, 0.105f), BgTop = C(0.260f, 0.075f, 0.200f)
             },
@@ -52,7 +52,7 @@ namespace BoomChain.View
             {
                 Name = BoomThemeRules.Names[2], RequiredDailyStreak = BoomThemeRules.RequiredDailyStreak(2),
                 RequiredAchievements = BoomThemeRules.RequiredAchievements(2), UnlockText = BoomThemeRules.UnlockTexts[2],
-                Tile4 = C(0.20f, 0.94f, 0.80f), Tile3 = C(0.24f, 0.62f, 1.00f), Tile2 = C(1.00f, 0.82f, 0.34f), Tile1 = C(1.00f, 0.36f, 0.54f),
+                Tile4 = C(0.20f, 0.94f, 0.80f), Tile3 = C(0.24f, 0.62f, 1.00f), Tile2 = C(1.00f, 0.74f, 0.24f), Tile1 = C(1.00f, 0.36f, 0.54f),
                 Gold = C(0.76f, 0.95f, 1.00f), BombGold = C(0.72f, 0.94f, 1.00f),
                 BgBottom = C(0.010f, 0.060f, 0.125f), BgTop = C(0.030f, 0.190f, 0.300f)
             },
@@ -68,7 +68,7 @@ namespace BoomChain.View
             {
                 Name = BoomThemeRules.Names[4], RequiredDailyStreak = BoomThemeRules.RequiredDailyStreak(4),
                 RequiredAchievements = BoomThemeRules.RequiredAchievements(4), UnlockText = BoomThemeRules.UnlockTexts[4],
-                Tile4 = C(0.38f, 0.88f, 0.58f), Tile3 = C(0.16f, 0.72f, 0.64f), Tile2 = C(0.98f, 0.80f, 0.32f), Tile1 = C(1.00f, 0.44f, 0.34f),
+                Tile4 = C(0.38f, 0.88f, 0.58f), Tile3 = C(0.16f, 0.72f, 0.64f), Tile2 = C(1.00f, 0.76f, 0.24f), Tile1 = C(1.00f, 0.44f, 0.34f),
                 Gold = C(0.98f, 0.88f, 0.50f), BombGold = C(0.98f, 0.86f, 0.40f),
                 BgBottom = C(0.012f, 0.062f, 0.045f), BgTop = C(0.045f, 0.165f, 0.105f)
             },
@@ -76,7 +76,7 @@ namespace BoomChain.View
             {
                 Name = BoomThemeRules.Names[5], RequiredDailyStreak = BoomThemeRules.RequiredDailyStreak(5),
                 RequiredAchievements = BoomThemeRules.RequiredAchievements(5), UnlockText = BoomThemeRules.UnlockTexts[5],
-                Tile4 = C(0.70f, 0.58f, 1.00f), Tile3 = C(0.50f, 0.38f, 0.96f), Tile2 = C(1.00f, 0.78f, 0.36f), Tile1 = C(1.00f, 0.32f, 0.66f),
+                Tile4 = C(0.70f, 0.58f, 1.00f), Tile3 = C(0.50f, 0.38f, 0.96f), Tile2 = C(1.00f, 0.70f, 0.22f), Tile1 = C(1.00f, 0.32f, 0.66f),
                 Gold = C(1.00f, 0.88f, 0.46f), BombGold = C(1.00f, 0.92f, 0.56f),
                 BgBottom = C(0.050f, 0.025f, 0.115f), BgTop = C(0.155f, 0.075f, 0.285f)
             }
