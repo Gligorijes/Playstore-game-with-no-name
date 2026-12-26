@@ -157,12 +157,12 @@ replay-a najboljeg lanca — preko svega iz alpha 0.8 (galaktički neon reskin).
   `Assets/BoomChain/Scenes/Main.unity` → **Play** (radi i u praznoj sceni).
 - **Ponovni build exe-a:** meni **Chainoku → Build Windows Prototype**, ili batchmode:
   `Unity.exe -batchmode -quit -projectPath <proj> -executeMethod BoomChain.EditorTools.BoomEditorTools.BuildWindows -logFile <log>`
-- **Android (telefoni testera):** `Build\Android\Chainoku.apk` (**35.9 MB**; IL2CPP,
+- **Android (telefoni testera):** `Build\Android\Chainoku.apk` (**33.2 MB**; IL2CPP,
   `arm64-v8a` + `armeabi-v7a`, min Android 7.1 (API 25), target 36, zaključan portret).
   Dozvole: **samo `VIBRATE`** (haptika) + Unity/AndroidX interni `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`;
   **nema INTERNET dozvole** — igra je potpuno offline. `Assets/Plugins/Android/AndroidManifest.xml`
   dodaje VIBRATE; provereno `aapt2 dump badging/xmltree` posle builda.
-  - `Build\Android\Chainoku.aab` (**35.8 MB**) je bundle za Play (potpisan debug ključem — treba
+  - `Build\Android\Chainoku.aab` (**33.2 MB**) je bundle za Play (potpisan debug ključem — treba
     release keystore za upload).
   - Build: meni **Chainoku → Build Android APK (testers)** / **Build Android App Bundle (Play)**,
     ili batchmode `-executeMethod BoomChain.EditorTools.BoomEditorTools.BuildAndroidApk` (odnosno
@@ -429,7 +429,7 @@ BoomChain/
   docs/                        GitHub Pages preview (index.html) + screenshots/
   Build/Windows/               Chainoku.exe (Windows prototip, ~85 MB folder)
   Build/Chainoku-0.9.0-Windows.zip  Windows build za download (31.5 MB)
-  Build/Android/               Chainoku.apk (35.9 MB, testeri) + Chainoku.aab (35.8 MB, Play)
+  Build/Android/               Chainoku.apk (33.2 MB, testeri) + Chainoku.aab (33.2 MB, Play)
   README.md
 ```
 
