@@ -14,6 +14,8 @@ prstenasti efekti eksplozija — preko svega iz alpha 0.7.
 
 ## Preview (alpha 0.8)
 
+**Web preview sa screenshotovima i download linkovima:** https://gligorijes.github.io/Playstore-game-with-no-name/
+
 | Glavni meni | Tutorijal | Partija |
 |---|---|---|
 | ![Glavni meni](docs/screenshots/menu.png) | ![Tutorijal](docs/screenshots/tutorial.png) | ![Partija](docs/screenshots/gameplay.png) |
