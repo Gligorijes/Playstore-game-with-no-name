@@ -1421,6 +1421,217 @@ namespace BoomChain.Tests
             Assert.IsFalse(BoomThemeRules.IsUnlocked(6, 14, 18));
         }
 
+        // ------------------------------------------------------------------ alpha 0.10: ranks + puzzle mode
+
+        [Test]
+        public void ChainRank_Ladder_Thresholds_Progress_AndRankUps()
+        {
+            Assert.AreEqual(10, ChainRank.Count);
+            Assert.AreEqual(ChainRank.Count, ChainRank.Names.Length);
+            Assert.AreEqual(ChainRank.Count, ChainRank.Thresholds.Length);
+            Assert.AreEqual(10, ChainRank.Names.Distinct().Count(), "rank names are unique");
+            Assert.AreEqual(0, ChainRank.Thresholds[0], "the first rank starts at 0 points");
+            for (int i = 1; i < ChainRank.Count; i++)
+            {
+                Assert.Greater(ChainRank.Thresholds[i], ChainRank.Thresholds[i - 1], "thresholds are strictly ascending");
+            }
+
+            // Every threshold is the exact start of its rank; one point below belongs to the previous rank.
+            Assert.AreEqual("ROOKIE", ChainRank.Names[0]);
+            Assert.AreEqual("SPARK", ChainRank.Names[1]);
+            Assert.AreEqual("CHAINER", ChainRank.Names[2]);
+            Assert.AreEqual("TACTICIAN", ChainRank.Names[3]);
+            Assert.AreEqual("ORBITER", ChainRank.Names[4]);
+            Assert.AreEqual("MASTER", ChainRank.Names[5]);
+            Assert.AreEqual("GRANDMASTER", ChainRank.Names[6]);
+            Assert.AreEqual("ARCHITECT", ChainRank.Names[7]);
+            Assert.AreEqual("COSMIC LEGEND", ChainRank.Names[8]);
+            Assert.AreEqual("CHAIN LEGEND", ChainRank.Names[9]);
+            for (int i = 0; i < ChainRank.Count; i++)
+            {
+                int t = ChainRank.Thresholds[i];
+                Assert.AreEqual(i, ChainRank.IndexFor(t), "threshold " + t + " starts rank " + i);
+                Assert.AreEqual(ChainRank.Names[i], ChainRank.NameFor(t));
+                if (i > 0) Assert.AreEqual(i - 1, ChainRank.IndexFor(t - 1), "one point below threshold stays in the previous rank");
+                Assert.AreEqual(t, ChainRank.Thresholds[ChainRank.IndexFor(t)]);
+            }
+            Assert.AreEqual(0, ChainRank.IndexFor(-500), "negative scores clamp to rank 0");
+            Assert.AreEqual(ChainRank.Count - 1, ChainRank.IndexFor(ChainRank.Thresholds[ChainRank.Count - 1]));
+            Assert.AreEqual(ChainRank.Count - 1, ChainRank.IndexFor(99999999), "huge scores stay at the top rank");
+            Assert.IsFalse(ChainRank.IsTop(0));
+            Assert.IsTrue(ChainRank.IsTop(ChainRank.Thresholds[ChainRank.Count - 1]));
+
+            // Next target + progress.
+            Assert.AreEqual(400, ChainRank.NextThreshold(0));
+            Assert.AreEqual(400, ChainRank.NextThreshold(399));
+            Assert.AreEqual(1200, ChainRank.NextThreshold(400));
+            Assert.AreEqual(0, ChainRank.NextThreshold(ChainRank.Thresholds[9]), "no next threshold at the top rank");
+            Assert.AreEqual(400, ChainRank.PointsToNext(0));
+            Assert.AreEqual(1, ChainRank.PointsToNext(399));
+            Assert.AreEqual(0, ChainRank.PointsToNext(ChainRank.Thresholds[9]));
+            Assert.AreEqual(0f, ChainRank.Progress(0), 0.0001f);
+            Assert.AreEqual(0f, ChainRank.Progress(400), 0.0001f, "entering a new rank restarts its progress bar");
+            float half = ChainRank.Progress(ChainRank.Thresholds[1] + (ChainRank.Thresholds[2] - ChainRank.Thresholds[1]) / 2);
+            Assert.AreEqual(0.5f, half, 0.0001f, "halfway between thresholds is half progress");
+            Assert.AreEqual(1f, ChainRank.Progress(ChainRank.Thresholds[9]), 0.0001f, "top rank bar is full");
+            Assert.AreEqual(1f, ChainRank.Progress(9999999), 0.0001f);
+            Assert.AreEqual(0f, ChainRank.Progress(-1), 0.0001f);
+
+            // Rank-up detection (can skip several ranks at once).
+            Assert.AreEqual(-1, ChainRank.RankUpIndex(500, 900), "same rank -> no rank up");
+            Assert.AreEqual(-1, ChainRank.RankUpIndex(500, 500));
+            Assert.AreEqual(1, ChainRank.RankUpIndex(399, 400));
+            Assert.AreEqual(3, ChainRank.RankUpIndex(100, 3000), "a big jump can skip ranks");
+            Assert.AreEqual(9, ChainRank.RankUpIndex(1200, 65000));
+            Assert.AreEqual("RANK UP  \u2022  TACTICIAN", ChainRank.RankUpTitle(3));
+            StringAssert.Contains("ORBITER at 6,000", ChainRank.RankUpDetail(3));
+            StringAssert.Contains("Top rank", ChainRank.RankUpDetail(9));
+
+            // Menu / profile / game-over wording.
+            Assert.AreEqual("CHAIN RANK  \u2022  CHAINER", ChainRank.MenuTitle(1500));
+            Assert.AreEqual("1,490 / 3,000  \u2022  NEXT: TACTICIAN", ChainRank.MenuDetail(1490));
+            Assert.AreEqual("0 / 400  \u2022  NEXT: SPARK", ChainRank.MenuDetail(0));
+            StringAssert.Contains("TOP RANK REACHED", ChainRank.MenuDetail(65000));
+            StringAssert.Contains("BEST 65,000", ChainRank.MenuDetail(65000));
+            Assert.AreEqual("CHAIN RANK  \u2022  CHAINER  \u2022  NEXT: TACTICIAN AT 3,000", ChainRank.Line(1500));
+            StringAssert.Contains("CHAIN LEGEND  \u2022  TOP RANK REACHED", ChainRank.Line(65000));
+        }
+
+        [Test]
+        public void PuzzleMode_Boards_Stars_Unlock_Encoding_AndShare()
+        {
+            Assert.AreEqual(12, PuzzleMode.Count);
+            Assert.AreEqual(36, PuzzleMode.MaxStars);
+            Assert.AreEqual(3, PuzzleMode.MaxStarsPerPuzzle);
+
+            var seeds = new HashSet<ulong>();
+            var shapes = new HashSet<int>();
+            int withBombs = 0, withStones = 0, maxCells = 0, previousRound = 0;
+            for (int i = 0; i < PuzzleMode.Count; i++)
+            {
+                Assert.Greater(PuzzleMode.GeneratorRound(i), 0);
+                Assert.LessOrEqual(previousRound, PuzzleMode.GeneratorRound(i), "puzzle tiers ramp up");
+                previousRound = PuzzleMode.GeneratorRound(i);
+                ulong seed = PuzzleMode.SeedFor(i);
+                Assert.IsTrue(seeds.Add(seed), "every puzzle has its own seed");
+                Assert.AreEqual(seed, PuzzleMode.SeedFor(i), "seeds are deterministic");
+
+                BoomLevel lvl = PuzzleMode.Generate(i);
+                BoomLevel again = PuzzleMode.Generate(i);
+                Assert.AreEqual(i + 1, lvl.Round);
+                CollectionAssert.AreEqual(lvl.Thresholds, again.Thresholds, "same board every time, puzzle " + (i + 1));
+                CollectionAssert.AreEqual(lvl.Power, again.Power);
+                Assert.AreEqual(lvl.TapBudget, again.TapBudget);
+
+                LevelGenerator.Tier tier = LevelGenerator.GetTier(PuzzleMode.GeneratorRound(i));
+                Assert.GreaterOrEqual(lvl.CellCount, tier.MinCells, "tier size, puzzle " + (i + 1));
+                Assert.LessOrEqual(lvl.CellCount, tier.MaxCells, "tier size, puzzle " + (i + 1));
+                Assert.LessOrEqual(lvl.CellCount, LevelGenerator.MaxBoardCells);
+                Assert.IsTrue(lvl.Shape.IsConnected, "connected silhouette, puzzle " + (i + 1));
+                Assert.Greater(lvl.PlannedTaps, 0);
+                Assert.Greater(lvl.TapBudget, lvl.PlannedTaps, "puzzles keep slack above par");
+                Assert.GreaterOrEqual(lvl.TapBudget - lvl.PlannedTaps, 2);
+                if (lvl.BombCount > 0) withBombs++;
+                if (lvl.StoneCount > 0) withStones++;
+                if (lvl.CellCount > maxCells) maxCells = lvl.CellCount;
+                shapes.Add(lvl.CellCount);
+
+                // Star thresholds: par -> 3, half the slack -> 2, within budget -> 1, over budget -> 0.
+                int par = PuzzleMode.ParTaps(lvl);
+                int two = PuzzleMode.TwoStarTaps(lvl);
+                Assert.AreEqual(lvl.PlannedTaps, par);
+                Assert.Greater(two, par, "2-star window is strictly above par");
+                Assert.Less(two, lvl.TapBudget, "2-star window is strictly inside the budget");
+                Assert.AreEqual(0, PuzzleMode.StarsForTaps(lvl, 0));
+                Assert.AreEqual(0, PuzzleMode.StarsForTaps(lvl, lvl.TapBudget + 1), "over the budget is a failure");
+                Assert.AreEqual(3, PuzzleMode.StarsForTaps(lvl, 1), "any clear at or below par is 3 stars");
+                Assert.AreEqual(3, PuzzleMode.StarsForTaps(lvl, par));
+                Assert.AreEqual(2, PuzzleMode.StarsForTaps(lvl, par + 1));
+                Assert.AreEqual(2, PuzzleMode.StarsForTaps(lvl, two));
+                Assert.AreEqual(1, PuzzleMode.StarsForTaps(lvl, two + 1));
+                Assert.AreEqual(1, PuzzleMode.StarsForTaps(lvl, lvl.TapBudget), "clearing on the last tap is 1 star");
+
+                // The advertised par is really executable: replay the verified plan and earn 3 stars.
+                BoomSession sim = new BoomSession(lvl);
+                int[] order;
+                int planTaps;
+                Assert.IsTrue(sim.TryGetPlan(out order, out planTaps));
+                Assert.AreEqual(par, planTaps, "par equals the verified plan length, puzzle " + (i + 1));
+                foreach (int cell in order)
+                {
+                    while (!sim.IsOver && sim.RemainingAt(cell) > 0)
+                    {
+                        TapOutcome o = sim.Tap(cell);
+                        Assert.IsNotNull(o);
+                        if (o.TappedBurst) break;
+                    }
+                    if (sim.IsSolved) break;
+                }
+                Assert.IsTrue(sim.IsSolved, "plan clears puzzle " + (i + 1));
+                Assert.AreEqual(par, sim.TapsUsed);
+                Assert.AreEqual(3, PuzzleMode.StarsForTaps(lvl, sim.TapsUsed));
+            }
+            Assert.GreaterOrEqual(shapes.Count, 6, "the puzzle ladder uses varied board sizes");
+            Assert.Greater(withBombs, 6, "later puzzles bring bombs");
+            Assert.Greater(withStones, 4, "later puzzles bring stones");
+            Assert.GreaterOrEqual(maxCells, 38, "the last puzzle is a big board");
+            Assert.AreEqual(0, PuzzleMode.Generate(0).BombCount, "puzzle 1 is a clean hexagon");
+            Assert.AreEqual(0, PuzzleMode.Generate(0).StoneCount);
+
+            // Unlocking: puzzle 1 open, each cleared board opens the next one.
+            int[] stars = new int[PuzzleMode.Count];
+            Assert.IsTrue(PuzzleMode.IsUnlocked(0, stars));
+            for (int i = 1; i < PuzzleMode.Count; i++) Assert.IsFalse(PuzzleMode.IsUnlocked(i, stars), "locked at start: " + i);
+            Assert.IsTrue(PuzzleMode.IsUnlocked(0, null), "puzzle 1 is unlocked even with no array");
+            Assert.IsFalse(PuzzleMode.IsUnlocked(1, null));
+            Assert.IsFalse(PuzzleMode.IsUnlocked(-1, stars));
+            Assert.IsFalse(PuzzleMode.IsUnlocked(PuzzleMode.Count, stars));
+            Assert.AreEqual(0, PuzzleMode.NextToPlay(stars));
+            stars[0] = 1;
+            Assert.IsTrue(PuzzleMode.IsUnlocked(1, stars));
+            Assert.IsFalse(PuzzleMode.IsUnlocked(2, stars));
+            Assert.AreEqual(1, PuzzleMode.NextToPlay(stars), "after clearing puzzle 1 the next target is puzzle 2");
+            stars[0] = 2;
+            Assert.IsTrue(PuzzleMode.IsUnlocked(1, stars), "even 1 star unlocks the next puzzle");
+            Assert.AreEqual(1, PuzzleMode.NextToPlay(stars), "unfinished unlocked puzzles are played before replaying");
+            stars[0] = 0;
+            Assert.AreEqual(0, PuzzleMode.NextToPlay(stars), "the only open puzzle is puzzle 1");
+            stars[0] = 3;
+            Assert.IsTrue(PuzzleMode.NextToPlay(stars) == 1);
+            for (int i = 0; i < PuzzleMode.Count; i++) stars[i] = 3;
+            Assert.AreEqual(-1, PuzzleMode.NextToPlay(stars), "everything mastered");
+            Assert.AreEqual(PuzzleMode.MaxStars, PuzzleMode.TotalStars(stars));
+
+            // Merge keeps the best, encode/decode round-trips.
+            Assert.AreEqual(3, PuzzleMode.MergeStars(3, 1));
+            Assert.AreEqual(3, PuzzleMode.MergeStars(2, 3));
+            Assert.AreEqual(2, PuzzleMode.MergeStars(0, 2));
+            Assert.AreEqual(3, PuzzleMode.MergeStars(-5, 9), "clamped");
+            int[] mix = { 3, 2, 1, 0, 1, 1, 0, 0, 0, 0, 0, 0 };
+            Assert.AreEqual("321011000000", PuzzleMode.Encode(mix));
+            CollectionAssert.AreEqual(mix, PuzzleMode.Decode("321011000000"));
+            int[] malformed = PuzzleMode.Decode("9x3");
+            Assert.AreEqual(3, malformed[0]);
+            Assert.AreEqual(0, malformed[1]);
+            Assert.AreEqual(3, malformed[2]);
+            Assert.AreEqual(PuzzleMode.Count, malformed.Length);
+            Assert.AreEqual(PuzzleMode.Count, PuzzleMode.Decode(null).Length);
+            CollectionAssert.AreEqual(new int[PuzzleMode.Count], PuzzleMode.Decode(""));
+            Assert.AreEqual(8, PuzzleMode.TotalStars(mix));
+            Assert.AreEqual(5, PuzzleMode.TotalStars(mix, 2), "partial total counts only the first N puzzles");
+
+            // Share text.
+            Assert.AreEqual("\u2605\u2605\u2605", PuzzleMode.StarGlyphs(3));
+            Assert.AreEqual("\u2605\u2605\u2606", PuzzleMode.StarGlyphs(2));
+            Assert.AreEqual("\u2606\u2606\u2606", PuzzleMode.StarGlyphs(0));
+            string share = PuzzleMode.ShareText(2, 2, 12, 13, 14);
+            StringAssert.Contains("Chainoku Puzzle 3/12", share);
+            StringAssert.Contains("\u2605\u2605\u2606", share);
+            StringAssert.Contains("12 taps used (par 13)", share);
+            StringAssert.Contains("14/36 stars", share);
+            StringAssert.Contains("Can you beat it?", share);
+        }
+
         // ------------------------------------------------------------------ diagnostics
 
         [Test]

@@ -1,4 +1,4 @@
-# Chainoku — alpha 0.9
+# Chainoku — alpha 0.10
 
 > **Ime:** igra za sada ostaje **Chainoku** (radni brend; konačno ime se bira kasnije, na osnovu igre).
 > Interna imena u kodu (folder `Assets/BoomChain`, namespace-ovi `BoomChain.*`, klase `BoomApp`…)
@@ -6,31 +6,100 @@
 > (prozor, meni, ikonica, paket `com.hexflow.chainoku`). Ime je provereno pretragom Play prodavnice
 > („No results for chainoku“) — to nije pravna garancija (vidi Ograničenja).
 
-Tap-only endless puzzle sa **lančanim reakcijama**, po ugledu na Block Blast ritam: tabla se čistiš
-tap po tap, svaka sledeća tabla je veća, a niz čistih čišćenja gradi **streak** koji multiplikuje
-bonus. **Alpha 0.9** dodaje ručno polirane kristalne gemove (fasetirani crown + svetla unutrašnja
-ploča, bevel, rim svetlo i odblesci), asteroid kamenje sa kraterima, **LITE** režim efekata,
-**safe-area** raspored za telefone sa notčom/gesture barom i **Highlight** end-card na kraju
-replay-a najboljeg lanca — preko svega iz alpha 0.8 (galaktički neon reskin).
+Tap-only endless puzzle sa **lančanim reakcijama**. **Alpha 0.10** dodaje **Chain Rank** (10 rangova
+vezanih za lifetime best skor, sa progress barom u meniju, na PROFIL-u i na Game Over panelu),
+**PUZZLES** — 12 fiksnih determinističkih tabli sa po **3 zvezdice** (ukupno 36; par, polu-slack i
+budžet), koje se otključavaju čišćenjem prethodne, i **HUD/gameplay polish**: uklonjen staro
+besplatno SKIP dugme (kvarilo je konkurenciju), `PAR!` oznaka za čišćenje na paru bez hint-a, novi
+Puzzle rezultat panel sa zvezdicama i SHARE-om, rank progress strip na Game Overu i confetti iza
+panela. Sve preko alpha 0.9 (fasetirani kristali, asteroid kamenje, LITE režim, safe-area, Replay
+Highlight end-card) i 0.8 (galaktički neon reskin).
 
-## Preview (alpha 0.9)
+## Preview (alpha 0.10)
 
 **Web preview sa screenshotovima i download linkovima:** https://gligorijes.github.io/Playstore-game-with-no-name/
 
-| Glavni meni | Tutorijal | Partija |
+| Glavni meni | Puzzles | Puzzle 1 (par i zvezdice) |
 |---|---|---|
-| ![Glavni meni](docs/screenshots/menu.png) | ![Tutorijal](docs/screenshots/tutorial.png) | ![Partija](docs/screenshots/gameplay.png) |
+| ![Glavni meni](docs/screenshots/menu.png) | ![Puzzles](docs/screenshots/puzzles.png) | ![Puzzle 1](docs/screenshots/puzzle.png) |
 
-| Level clear | Replay Highlight | Profil |
+| Puzzle rezultat ★★★ | Partija (novi HUD) | Game Over + Chain Rank |
 |---|---|---|
-| ![Level clear](docs/screenshots/clear.png) | ![Replay Highlight](docs/screenshots/highlight.png) | ![Profil](docs/screenshots/profile.png) |
+| ![Puzzle rezultat](docs/screenshots/puzzle_result.png) | ![Partija](docs/screenshots/gameplay.png) | ![Game Over](docs/screenshots/gameover.png) |
 
-| Settings (LITE) | Game Over |
-|---|---|
-| ![Settings](docs/screenshots/settings.png) | ![Game Over](docs/screenshots/gameover.png) |
+| Profil (rank + teme) | Replay Highlight | Settings |
+|---|---|---|
+| ![Profil](docs/screenshots/profile.png) | ![Replay Highlight](docs/screenshots/highlight.png) | ![Settings](docs/screenshots/settings.png) |
 
-- **Android APK (test):** [`Build/Android/Chainoku.apk`](Build/Android/Chainoku.apk)
-- **Windows build:** [`Build/Chainoku-0.9.0-Windows.zip`](Build/Chainoku-0.9.0-Windows.zip)
+- **Android APK (test):** [`Build/Android/Chainoku.apk`](Build/Android/Chainoku.apk) (**33.3 MB**)
+- **Android AAB (Play, debug-signed):** [`Build/Android/Chainoku.aab`](Build/Android/Chainoku.aab) (**33.3 MB**)
+- **Windows build:** [`Build/Chainoku-0.10.0-Windows.zip`](Build/Chainoku-0.10.0-Windows.zip) (**31.5 MB**)
+
+## Šta je novo u alpha 0.10 (Chain Rank + 12 puzli + HUD/UX)
+
+1. **Chain Rank — 10 rangova (offline takmičenje sa sobom)** — pragovi lifetime best skora:
+   `ROOKIE 0`, `SPARK 400`, `CHAINER 1.200`, `TACTICIAN 3.000`, `ORBITER 6.000`, `MASTER 10.000`,
+   `GRANDMASTER 16.000`, `ARCHITECT 25.000`, `COSMIC LEGEND 40.000`, `CHAIN LEGEND 65.000`.
+   Rang se računa iz `_best` (nikad ne pada; samo ga RESET PROGRESS briše). Prikazan je:
+   - u **glavnom meniju** kao pilula iznad grba (`CHAIN RANK • SPARK` + zlatni progress bar +
+     `810 / 1.200 • NEXT: CHAINER`),
+   - na **PROFILE** stranici kao zlatni red iznad footer-a (`CHAIN RANK • SPARK • NEXT: CHAINER AT 1,200`),
+   - na **Game Over** panelu kao strip sa progress barom (`PanelRank` + `PanelRankTrack/Fill`).
+   Prelazak praga na clear-u prikazuje toast `RANK UP • SPARK` (`Next: CHAINER at 1,200`), 60 ms
+   haptiku i loguje `rank_up` (preskače se samo tokom tutorijala). Pure logika: `ChainRank` u
+   `BoomMeta.cs`; menu/panel tekstovi su formatteri (`MenuTitle`, `MenuDetail`, `Line`, `RankUpTitle/Detail`).
+2. **PUZZLES — 12 fiksnih tabli, 36 zvezdica** — `PuzzleMode` u `BoomChallenges.cs`:
+   - svaka tabla ima svoj deterministički seed (`SeedFor(i)`, FNV-1a + SplitMix) i generator tier
+     (`GeneratorRounds = 1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 20`): od čistog 19-poljnog heksagona
+     do velike table sa bombama, kamenjem i 4-gemovima; `PuzzleMode.Generate(i)` vraća istu tablu
+     na svakom uređaju;
+   - **zvezdice:** 3★ = čišćenje za `PlannedTaps` (par; egzaktni optimum ≤19 gemova, planer za veće),
+     2★ = `PlannedTaps + max(1, slack/2)`, 1★ = bilo gde unutar `TapBudget`; preko budžeta = 0★;
+   - **otključavanje:** puzzle 1 je uvek otvoren; puzzle `i` se otvara kad prethodni ima ≥1★;
+     najbolje zvezdice se čuvaju (`max`, nikad se ne gube osim RESET PROGRESS);
+   - **tok:** iz menija `PUZZLES` kartica → stranica sa 3×4 čipova (`PLAY` / `CLEARED` /
+     `MASTERED` / `LOCKED`, 3 zvezdice po čipu, `TOTAL STARS n / 36` + bar, zaključan čip ispiše
+     `LOCKED • Clear Puzzle N to unlock Puzzle N+1`). Start otvara jednu tablu (`PUZZLE n` u HUD-u,
+     pravilo `3 STARS IN 3 TAPS • 2 STARS IN 4 • 1 STAR IN 5`), bez tutorijala i bez rescue-a.
+     Clear pušta `PUZZLE CLEARED` baner sa 3 zvezdice i rezultat panel (`PUZZLES` tip overlaya):
+     3 velike zvezdice, `CLEARED IN N TAPS`, par/pragovi, `NEW BEST STARS` ili `BEST n / 3 STARS •
+     TOTAL n / 36`, dugmad `NEXT PUZZLE` / `BACK TO PUZZLES` / `RETRY PUZZLE`, `SHARE` (za rešene),
+     `PUZZLES` / `MAIN MENU`. Pad pokazuje `OUT OF TAPS`, 0★, `RETRY PUZZLE` + `PUZZLES`, bez SHARE-a.
+     Pause panel u puzlu ima `Puzzle n • leaving abandons the try` i `RETRY`; donji desni HUD taster
+     je `RETRY` (umesto `NEW RUN`);
+   - **izolacija od rang liste:** puzzle čišćenje NE menja `_best`, `_bestLevel`, `_games`,
+     recent scores, Daily statistiku ni rang; skor unutar puzla je samo dekoracija (`BEST` kartica
+     ostaje lifetime best, HUD ne prikazuje streak multiplikator u puzlu). Achievementi koji zavise
+     od lifetime chain/board brojača i dalje mogu da se otključaju (npr. FIRST CLEAR, CHAIN ×N);
+   - **deljenje:** `PuzzleMode.ShareText` → `Chainoku Puzzle 3/12 — ★★☆` / `12 taps used (par 13) • 14/36 stars` /
+     `Can you beat it? #Chainoku`;
+   - **čuvanje:** `Chainoku.Puzzle.Stars` = 12-cifreni string (0–3 po puzlu) u PlayerPrefs; RESET
+     PROGRESS briše i zvezdice; `-reset` takođe (svi pref key-evi u `AllPrefKeys`);
+   - **telemetrija:** `puzzles_open`, `puzzle_locked`, `puzzle_open`, `puzzle_start`, `puzzle_solved`,
+     `puzzle_fail`, `puzzle_end` (stars/best_stars/taps/par/total_stars/solved/cause/sec), `share`
+     dobija `puzzle`/`puzzle_index`/`stars` polja. Puzzle partije ne pišu `run_end`, `board_start`,
+     `board_clear` ni `board_fail`, pa ne kvare endless statistiku.
+3. **Glavni meni i dnevni izazov** — red ispod PLAY-a sada ima dve kartice: **DAILY CHALLENGE**
+   (levo: gem bedž, `3 TRIES LEFT • STREAK n` / `DONE • NEXT IN HH:MM:SS`, druga linija
+   `BEST …` / `NO SCORE YET`) i **PUZZLES** (desno: zvezdica, `n / 36 STARS`, `NEXT: PUZZLE n`).
+   Tip linija: `3 daily tries • 12 puzzles • 10 ranks • plays offline`. HOW TO / SETTINGS / PROFILE
+   su ostali na istim velikim touch targetima; `DAILY CHALLENGE` label je 34 px u 408 px slotu.
+4. **Gameplay/UX ispravke** — uklonjen **SKIP** taster iz HUD-a (staro dugme je besplatno prebacivalo
+   na sledeći nivo i kvarilo integritet skora/ranga; `-seed`/`-round` i dalje služe za testiranje);
+   clear baner dobija `• PAR!` sufiks kada se tabla očisti na paru bez hint-a (i kad je streak ≤2 i
+   lanac <12 da tekst ne bi prelio slot); novi-best confetti je sada između dim sloja i panela (ne
+   prekriva više tekst `NEW BEST` / skor); `Game Over` panel čuva `PLAY AGAIN`, `REPLAY ×N`, `SHARE`,
+   `MAIN MENU` i dobija rank strip; `PROFILE` footer je pomeren niže da primi rank red; SETTINGS
+   reset nota glasi `Clears scores, stars, achievements, streaks and stats`.
+5. **Verzija i testovi** — `Version = 0.10.0-alpha`, `VersionName 0.10.0`, `VersionCode 10`;
+   **EditMode 31/31** (novi: `ChainRank_Ladder_Thresholds_Progress_AndRankUps`,
+   `PuzzleMode_Boards_Stars_Unlock_Encoding_AndShare`), **PlayMode 25/25** (novi:
+   `ChainRank_ShowsOnMenu_Profile_GameOver_AndRanksUpLive`,
+   `Puzzles_Page_Play_Clear_Unlock_Share_Fail_Retry_And_Reset`; ažuriran layout test i testovi bez SKIP-a).
+6. **Buildovi** — Windows exe, `Chainoku.apk` (33.3 MB), `Chainoku.aab` (33.3 MB),
+   `Chainoku-0.10.0-Windows.zip` (31.5 MB); APK manifest proveren `aapt2`: `com.hexflow.chainoku`
+   0.10.0 (10), `UnityPlayerActivity` `enabled=true`/`exported=true`, MAIN/LAUNCHER, dozvole samo
+   `VIBRATE` + interni receiver permission, **bez INTERNET-a**.
 
 ## Šta je novo u alpha 0.9 (gem art + phone-ready polish)
 
@@ -157,12 +226,12 @@ replay-a najboljeg lanca — preko svega iz alpha 0.8 (galaktički neon reskin).
   `Assets/BoomChain/Scenes/Main.unity` → **Play** (radi i u praznoj sceni).
 - **Ponovni build exe-a:** meni **Chainoku → Build Windows Prototype**, ili batchmode:
   `Unity.exe -batchmode -quit -projectPath <proj> -executeMethod BoomChain.EditorTools.BoomEditorTools.BuildWindows -logFile <log>`
-- **Android (telefoni testera):** `Build\Android\Chainoku.apk` (**33.2 MB**; IL2CPP,
+- **Android (telefoni testera):** `Build\Android\Chainoku.apk` (**33.3 MB**; IL2CPP,
   `arm64-v8a` + `armeabi-v7a`, min Android 7.1 (API 25), target 36, zaključan portret).
   Dozvole: **samo `VIBRATE`** (haptika) + Unity/AndroidX interni `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`;
   **nema INTERNET dozvole** — igra je potpuno offline. `Assets/Plugins/Android/AndroidManifest.xml`
   dodaje VIBRATE; provereno `aapt2 dump badging/xmltree` posle builda.
-  - `Build\Android\Chainoku.aab` (**33.2 MB**) je bundle za Play (potpisan debug ključem — treba
+  - `Build\Android\Chainoku.aab` (**33.3 MB**) je bundle za Play (potpisan debug ključem — treba
     release keystore za upload).
   - Build: meni **Chainoku → Build Android APK (testers)** / **Build Android App Bundle (Play)**,
     ili batchmode `-executeMethod BoomChain.EditorTools.BoomEditorTools.BuildAndroidApk` (odnosno
@@ -174,13 +243,22 @@ replay-a najboljeg lanca — preko svega iz alpha 0.8 (galaktički neon reskin).
 
 ```
 GLAVNI MENI
+ ├─ [CHAIN RANK pilula] ── ROOKIE … CHAIN LEGEND + progress bar ka sledećem rangu
  ├─ PLAY ──▶ (nov profil) TUTORIJAL (19 gemova) ─▶ ista partija: WARMUP tabla (nivo 2) ─▶ random 3+
  │           (stari profil) PARTIJA od nivoa 1
  ├─ DAILY CHALLENGE ──▶ današnji seed, nivo 1, 3 pokušaja, bez rescue-a
  │                       └─ GAME OVER „DAILY DONE“ ─▶ NEXT TRY (dok ima pokušaja) / PLAY ENDLESS
+ ├─ PUZZLES ──▶ stranica 3×4 čipova (12 tabli, ★ 0–3, TOTAL STARS n / 36)
+ │               ├─ zaključan čip ─▶ „LOCKED • Clear Puzzle N to unlock Puzzle N+1“
+ │               └─ otvoren čip ─▶ PUZZLE n (fiksna tabla, par pragovi, bez rescue-a)
+ │                                   ├─ clear ─▶ PUZZLE CLEARED baner + ★★★ rezultat panel
+ │                                   │            [NEXT PUZZLE] [SHARE] [PUZZLES] (poslednji: BACK/MAIN MENU)
+ │                                   └─ pad ─▶ OUT OF TAPS (0★) [RETRY PUZZLE] [PUZZLES]
  ├─ HOW TO PLAY
- ├─ SETTINGS ── SOUND ON/OFF • VIBRATION ON/OFF • EXPORT STATS • RESET PROGRESS (2 klika) • BACK
- └─ PROFILE ── 8 statistika • RECENT RUNS (10 barova) • 6 tema • 18 dostignuća • BACK
+ ├─ SETTINGS ── SOUND ON/OFF • VIBRATION ON/OFF • EFFECTS FULL/LITE • EXPORT STATS
+ │               • RESET PROGRESS (2 klika: briše i zvezdice i rang) • BACK
+ └─ PROFILE ── 8 statistika • RECENT RUNS (10 barova) • 6 tema • 18 dostignuća
+               • chain rank red • BACK
 ```
 
 ### Partija (tok)
@@ -188,13 +266,13 @@ GLAVNI MENI
 ```
 PLAY ─▶ tabla ── tap ──▶ quick hit (broj −1) ili burst → kaskada (CHAIN ×N za 3+, MEGA CHAIN ×N za 12+)
           │
-          ├─ tabla očišćena ─▶ LEVEL CLEAR baner (roll-up poena + ×N STREAK + N-CHAIN) ─▶ sledeća tabla
+          ├─ tabla očišćena ─▶ LEVEL CLEAR baner (roll-up poena + ×N STREAK + N-CHAIN + „PAR!“ ako je bez
+          │                    hint-a na paru) ─▶ sledeća tabla; novi best preko praga ranga ─▶ RANK UP toast
           ├─ ostalo 0 tapova ─▶ OUT OF TAPS:
           │      klasična partija: WATCH AD (+N tapova; 2 standardna + 1 bonus rescue) ili END RUN
           │      Daily: nema rescue-a → odmah GAME OVER („DAILY DONE“)
           └─ GAME OVER panel: rezultat, NEW BEST/BEST, nivo, boardi, [PLAY AGAIN | NEXT TRY],
-                 [REPLAY ×N] [SHARE] [MAIN MENU], confetti za novi rekord, achievement toasti,
-                 achievement/streak/daily poruke
+                 [REPLAY ×N] [SHARE] [MAIN MENU], CHAIN RANK strip + progress bar, confetti iza panela
 ```
 
 ### Daily Challenge (pravila)
@@ -209,13 +287,76 @@ PLAY ─▶ tabla ── tap ──▶ quick hit (broj −1) ili burst → kaska
   (`+1`), inače počinje od 1; ostali pokušaji istog dana ne menjaju streak. „Alive“ streak se
   prikazuje danas i sutra (jednodnevni grace), posle praznog dana je 0. Lifetime best streak se
   čuva i otključava teme.
-- `DAILY CHALLENGE` dugme: `N TRIES LEFT • BEST … • STREAK …` dok ima pokušaja; kad se potroše
-  `DONE • BEST … • NEXT IN HH:MM:SS` (countdown se osvežava svake sekunde u meniju; pritisak ne
-  startuje partiju). Posle ponoći `EnsureDailyRollover` resetuje pokušaje i dnevni best, streak
-  ostaje (ako je juče igrano).
+- `DAILY CHALLENGE` kartica u meniju (leva polovina reda ispod PLAY-a): prva linija
+  `3 TRIES LEFT  •  STREAK n` (ili `DONE  •  NEXT IN HH:MM:SS`, countdown se osvežava svake sekunde),
+  druga linija `BEST 12,345` / `NO SCORE YET` (posle ponoći `EnsureDailyRollover` resetuje pokušaje i
+  dnevni best, streak ostaje ako je juče igrano; pritisak kad su pokušaji potrošeni ne startuje partiju).
 - **Share tekst (Daily):**
   `Chainoku Daily • Dec 25` / `Score 12,340 • Level 7 • Best chain ×14` /
   `Tries used: 2/3 • Daily streak 5` / `Can you beat today's Chainoku Daily?`
+
+### Chain Rank (10 rangova, offline takmičenje)
+
+| # | Rang | Min. lifetime best |
+|---|---|---|
+| 0 | ROOKIE | 0 |
+| 1 | SPARK | 400 |
+| 2 | CHAINER | 1.200 |
+| 3 | TACTICIAN | 3.000 |
+| 4 | ORBITER | 6.000 |
+| 5 | MASTER | 10.000 |
+| 6 | GRANDMASTER | 16.000 |
+| 7 | ARCHITECT | 25.000 |
+| 8 | COSMIC LEGEND | 40.000 |
+| 9 | CHAIN LEGEND | 65.000 |
+
+- Rang se izvodi iz `_best` (lifetime best skor iz endless/Daily partija; **puzzle skor ne ulazi**).
+  Nikad ne pada (samo RESET PROGRESS / `-reset` ga brišu).
+- Meni: pilula iznad grba `CHAIN RANK • SPARK`, zlatni progress bar u rangu i
+  `810 / 1.200 • NEXT: CHAINER` (na top rangu `TOP RANK REACHED • BEST 65,000`).
+- Game Over: strip ispod dugmadi `CHAIN RANK • SPARK • NEXT: CHAINER AT 1,200` + gold bar (zlatna
+  kad je novi best); PROFILE: isti red iznad footer-a.
+- Prelazak praga: toast `RANK UP • SPARK` (`Next: CHAINER at 1,200`), 60 ms haptika, `rank_up`
+  telemetrija; preskače se u tutorijalu.
+- Pure logika i formatteri: `ChainRank` u `BoomMeta.cs` (`IndexFor`, `Progress`, `MenuTitle`,
+  `MenuDetail`, `Line`, `RankUpIndex`, `RankUpTitle/Detail`).
+
+### Puzzles (12 tabli, 36 zvezdica)
+
+| # | Generator tier | Tip table |
+|---|---|---|
+| 1–2 | 1–2 | 19 polja, čist heksagon, bez bombi/kamenja |
+| 3–4 | 3–4 | 22–26 polja, 2 bombe |
+| 5–6 | 5–6 | 26–30 polja, 3 bombe + 2 kamena |
+| 7 | 8 | 29–33 polja |
+| 8 | 10 | 32–36 polja, 4 bombe + 3 kamena |
+| 9 | 12 | 34–39 polja, 5 bombi + 4 kamena |
+| 10 | 14 | 34–39 polja |
+| 11 | 16 | 36–41 polja, 5 bombi + 4 kamena + 4-gemovi |
+| 12 | 20 | 38–44 polja, 6 bombi + 4 kamena, uži budžet |
+
+- Seed = `PuzzleMode.SeedFor(i)` = FNV-1a 64 nad `"chainoku-puzzle-v1-" + (i+1)` + SplitMix finalizer;
+  `GeneratorRound(i)` fiksira tier; `PuzzleMode.Generate(i)` vraća istu tablu (ista pravila kao
+  random table, `Round = i+1`). Pure logika: `BoomChallenges.cs`.
+- **Zvezdice:** 3★ = `taps ≤ PlannedTaps` (par; egzaktni optimum ≤19 gemova, planer za veće),
+  2★ = `taps ≤ PlannedTaps + max(1, slack/2)`, 1★ = `taps ≤ TapBudget`; preko budžeta = 0★ (pad).
+  Par je provereno izvršiv (EditMode replay-uje plan za svih 12 tabli).
+- **Otključavanje:** puzzle 1 uvek otvoren; puzzle `i` se otvara kad prethodni ima ≥1★. Najbolje
+  zvezdice se čuvaju (`MergeStars = max`), nikad se ne smanjuju.
+- **Tok:** `PUZZLES` kartica u meniju → stranica `PUZZLES` (3×4 čipova: broj, 3 zvezdice, status
+  `PLAY`/`CLEARED`/`MASTERED`/`LOCKED`, zlatni ram za 3/3, `TOTAL STARS n / 36` + bar, nota za
+  zaključane, BACK). Start otvara `PUZZLE n` bez tutorijala/rescue-a; HUD ima `PUZZLE n`, specijalno
+  pravilo `3 STARS IN N TAPS • 2 STARS IN M • 1 STAR IN B`, `RETRY` umesto `NEW RUN`; pause panel
+  `Puzzle n • leaving abandons the try` + `RETRY`. Clear: `PUZZLE CLEARED` baner sa 3 zvezdice +
+  rezultat panel (3 velike zvezdice, `CLEARED IN n TAPS`, `PAR p • 2 STARS UP TO m • BUDGET b`,
+  `NEW BEST STARS` / `BEST n / 3 STARS • TOTAL n / 36`, `TOTAL STARS n / 36`, dugmad `NEXT PUZZLE` /
+  `BACK TO PUZZLES`, `SHARE`, `PUZZLES`/`MAIN MENU`). Pad: `OUT OF TAPS`, 0★, `RETRY PUZZLE`, `PUZZLES`.
+- **Izolacija:** puzzle ne menja `_best`, `_bestLevel`, `_games`, recent scores, Daily niti rang;
+  skor u puzlu je dekorativan (HUD ne prikazuje streak multiplikator u puzlu); `run_end`/`board_*`
+  telemetrija se ne piše za puzzle (pišu se `puzzle_*` događaji).
+- **Čuvanje:** `Chainoku.Puzzle.Stars` (12 cifara 0–3), RESET PROGRESS briše zvezdice.
+- **Share tekst (Puzzle):**
+  `Chainoku Puzzle 3/12 — ★★☆` / `12 taps used (par 13) • 14/36 stars` / `Can you beat it? #Chainoku`
 
 ### Dostignuća (18)
 
@@ -303,22 +444,28 @@ PROFILE se ponovo otvori sa novom paletom. Tema se pamti (`Chainoku.Theme`).
   JNI ne uspe) kopira u clipboard. U batch testovima ne dira clipboard.
 - Game Over: klasična partija šalje `RunShare.Text(score, level, boards, bestChain)`:
   `I scored 12,340 in Chainoku!` / `Level 7 • 6 boards cleared • Best chain ×14` /
-  `How long can you keep the chain going? #Chainoku`; Daily šalje `DailyChallenge.ShareText(...)`.
+  `How long can you keep the chain going? #Chainoku`; Daily šalje `DailyChallenge.ShareText(...)`;
+  Puzzles (samo na rešenom puzlu) šalju `PuzzleMode.ShareText(...)`.
 - Posle deljenja: toast `SHARE READY` sa „Pick an app to share your run“ (Android) ili „Result
-  copied to clipboard“, i telemetrijski `share` događaj.
+  copied to clipboard“, i telemetrijski `share` događaj (sa `daily`/`puzzle` poljima).
 
 ### Pauza i auto-pauza
 
 - **PAUSE** dugme (gore levo ispod TAPS chip-a) ili **Esc** / Android Back. Panel: `PAUSED`,
   `Level n • Score n`, `BEST n` (+ `STREAK ×N`), `Rescues left: R of 3` (klasično) ili
-  `Daily Challenge • leaving ends this try` (Daily), dugmad **RESUME**, **NEW RUN**, **MAIN MENU**,
-  **SOUND: ON/OFF**.
+  `Daily Challenge • leaving ends this try` (Daily); u puzlu `Puzzle n   •   Score n`,
+  `Puzzle n • leaving abandons the try` i dugmad **RESUME**, **RETRY** (umesto NEW RUN),
+  **MAIN MENU**, **SOUND: ON/OFF**. Automatska pauza na gubitak fokusa/background radi i u puzlu.
 - Gubitak fokusa / background automatski pauzira živu partiju (ne tokom reklame, dijaloga ili
   replay-a); ako je kaskada u toku, pauza se primenjuje odmah po njenom završetku.
 - `+` / `−` i točkić = zoom (1×–2.4×); prevlačenje mišem = pan kada je zumirano; pinch + dvoprsti
   pan na dodirnom ekranu (nikad ne pravi tap); auto-fit tako da tabla uvek staje bez zumiranja.
 
 ## Pravila (nepromenjena)
+
+Osnovna pravila, generator tier-ovi, budžeti i formule skora iz 0.6–0.9 su ostali isti; 0.10
+dodaje samo nove meta slojeve (Chain Rank, Puzzles sa zvezdicama) i uklanja SKIP dugme iz HUD-a.
+Puzzles i Daily koriste ista pravila table, samo bez rescue-a.
 
 - Tabla je heksagonalna mreža; svaki gem ima broj **1–4** (koliko hitova mu je ostalo).
 - **Tap na gem** = 1 hit (broj −1). Kad gem dođe na **0** — pukne i svakom susedu skine po 1; svaki
@@ -367,16 +514,24 @@ Igra uz svaki bitan događaj dopisuje jedan JSON red u
 `%USERPROFILE%\AppData\LocalLow\HexFlow\Chainoku\chainoku_stats.jsonl` (na Androidu folder pored
 PlayerPrefs-a; ništa se ne šalje na internet; u batch testovima se ne piše na disk).
 
-Događaji (0.7 dodaje zadnje):
-`app_open` (verzija, best, tutorial_done, sound, vibration, theme, achievements, daily_streak),
-`run_start` (seed, round, tutorial, daily, date), `board_start` (round, cells, planned, budget,
+Događaji (0.10 dodaje zadnje):
+`app_open` (verzija, best, best_level, runs, tutorial_done, sound, vibration, lite, theme, achievements,
+daily_streak, **rank, puzzle_stars**, dev),
+`run_start` (seed, round, tutorial, daily, date, **puzzle, puzzle_index**), `board_start` (round, cells, planned, budget,
 bombs, stones, warmup, daily), `board_clear` (points, streak, banner_mult, chain, hint, rescued,
 new_best, daily), `board_fail`, `rescue_offer`, `rescue_ad`, `rescue_grant`, `rescue_decline`,
-`hint`, `pause`, `run_end` (cause, score, round, boards, best_chain, daily, tutorial_run),
+`hint`, `pause` (+puzzle), `run_end` (cause, score, round, boards, best_chain, daily, tutorial_run),
 `tutorial_start`, `tutorial_step`, `tutorial_done`, `tutorial_skip`, `howto_close`, `sound`,
-`vibration`, `reset_progress`, `stats_open`, **`daily_open`, `daily_end` (date, score, used,
-best_today, streak, best_streak), `tip` (bomb/stone/streak), `achievement` (id), `share` (daily),
-`replay` (chain, prior_taps), `theme`, `theme_locked`, `profile_open`**.
+`vibration`, `reset_progress`, `stats_open`, `daily_open`, `daily_end` (date, score, used,
+best_today, streak, best_streak), `tip` (bomb/stone/streak), `achievement` (id), `share` (daily,
+**puzzle, puzzle_index, stars**), `replay` (chain, prior_taps), `theme`, `theme_locked`, `profile_open`,
+**`rank_up` (index, rank, from, best, round, daily), `puzzles_open` (stars), `puzzle_locked` (index),
+`puzzle_open` (index, number, best_stars), `puzzle_start` (index, number, cells, planned, two_star,
+budget, bombs, stones, seed), `puzzle_solved` (index, number, taps, par, budget, stars, chain, hint, sec),
+`puzzle_fail` (index, number, taps, budget, sec, alive, hint), `puzzle_end` (index, number, solved,
+cause, stars, best_stars, new_best_stars, taps, par, budget, total_stars, sec)**.
+Puzzle pokušaji NE pišu `run_end`, `board_start`, `board_clear` ni `board_fail` — ne mešaju se sa
+endless/Daily statistikom (analizator i dalje čita postojeće događaje; `puzzle_*` su dodatni).
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File Tools\analyze_stats.ps1 -Path C:\put\do\chainoku_stats.jsonl
@@ -399,16 +554,22 @@ BoomChain/
       Rng.cs, HexShape.cs, BoomLevel.cs, BoomSolver.cs, BoomPlanner.cs, BoomSession.cs
       LevelGenerator.cs  tier-ovi, random oblici, GenerateTutorial(), GenerateWarmup()
       BoomMeta.cs        DailyChallenge (seed, DateKey, streak, ShareText), RunShare,
+                         ChainRank (10 rangova, pragovi, progress, rank-up),
                          BoomThemeRules (6 tema, uslovi), BoomAchievements (18 + Evaluate)
+      BoomChallenges.cs  PuzzleMode (12 fiksnih tabli, seedovi, par/2★/1★ pragovi, unlock,
+                         encode/decode zvezdica, TotalStars, NextToPlay, ShareText, StarGlyphs)
     Scripts/View/     (asmdef BoomChain.View, UnityEngine.UI)
-      BoomApp.cs         bootstrap, profil (PlayerPrefs), tok partije, tutorijal, saveti, Daily,
-                         dostignuća, teme + rebuild canvas-a, replay, share, haptika pozivi, telemetrija
-      BoomMenu.cs        glavni meni (logo, stats, PLAY, DAILY, HOW TO PLAY, SETTINGS, PROFILE)
-                         + kartice: HOW TO PLAY, SETTINGS (sound/vibration/export/reset), PROFILE
-      BoomHud.cs         HUD, tutorijal/savet kartica, toast red, paneli (rescue/game over/pause),
-                         simulirana reklama, confetti, TAPS pulse
+      BoomApp.cs         bootstrap, profil (PlayerPrefs + Chainoku.Puzzle.Stars), tok partije, tutorijal,
+                         saveti, Daily, Puzzles tok/rezultat/otključavanje, dostignuća, teme + rebuild
+                         canvas-a, replay, share, haptika pozivi, telemetrija
+      BoomMenu.cs        glavni meni (logo, Chain Rank pilula, stats, PLAY, DAILY | PUZZLES kartice,
+                         HOW TO PLAY, SETTINGS, PROFILE) + stranice: HOW TO PLAY, SETTINGS, PROFILE, PUZZLES
+      BoomHud.cs         HUD (TAPS / PAUSE / LEVEL|DAILY|PUZZLE / BEST / HINT / RETRY), tutorijal/savet kartica,
+                         toast red, paneli (rescue / game over + rank strip / pause / puzzle rezultat + 3 zvezdice),
+                         simulirana reklama, confetti (iza panela), TAPS pulse
       BoomBoardView.cs   tabla za bilo koji oblik (auto-fit), burst/kaskade, bomba shake/flash,
-                         baneri (CHAIN / MEGA CHAIN / LEVEL CLEAR roll-up), marker, SyncSilent za replay
+                         baneri (CHAIN / MEGA CHAIN / LEVEL CLEAR roll-up + PAR!, PUZZLE CLEARED + zvezdice),
+                         marker, SyncSilent za replay
       BoomThemes.cs      6 paleta + Apply (menja BoomPalette i invalidira pozadinu)
       BoomShare.cs       Android ACTION_SEND share sheet / clipboard fallback
       BoomHaptics.cs     Android Vibrator (JNI) / iOS Handheld.Vibrate
@@ -418,24 +579,24 @@ BoomChain/
       PointerInput.cs    miš/tap/scroll/Esc + drugi prst za pinch
       UiKit.cs           BoomPalette (promenljive boje tema) + uGUI helperi + tween + sistemski font
       UiStyle.cs         deljeni skin: gradijent tasteri/kartice, gloss, rim, senke, text shadow, divider
-    Editor/BoomEditorTools.cs   Main scene, Build Windows / Android APK / Android AAB, ikona
+    Editor/BoomEditorTools.cs   Main scene, Build Windows / Android APK / Android AAB, ikona (0.10.0 / 10)
     Icon/ChainokuIcon.png
     Scenes/Main.unity
-    Tests/EditMode/     29 testova logike (uklj. Daily, achievements, teme, warmup)
-    Tests/PlayMode/     23 end-to-end testa (uklj. Daily tok, teme, saveti, replay, share, layout)
+    Tests/EditMode/     31 testova logike (uklj. Daily, ChainRank, PuzzleMode, achievements, teme, warmup)
+    Tests/PlayMode/     25 end-to-end testa (uklj. Daily, ChainRank, Puzzles tok, teme, saveti, replay, share, layout)
   Assets/Plugins/Android/AndroidManifest.xml   VIBRATE dozvola (bez INTERNET-a)
   Tools/analyze_stats.ps1      offline analiza chainoku_stats.jsonl
   Tools/play_store_listing.md  ASO paket (EN/SR opisi, Data safety, checklista)
   docs/                        GitHub Pages preview (index.html) + screenshots/
   Build/Windows/               Chainoku.exe (Windows prototip, ~85 MB folder)
-  Build/Chainoku-0.9.0-Windows.zip  Windows build za download (31.5 MB)
-  Build/Android/               Chainoku.apk (33.2 MB, testeri) + Chainoku.aab (33.2 MB, Play)
+  Build/Chainoku-0.10.0-Windows.zip  Windows build za download (31.5 MB)
+  Build/Android/               Chainoku.apk (33.3 MB, testeri) + Chainoku.aab (33.3 MB, Play)
   README.md
 ```
 
 ## Testovi
 
-**EditMode 29/29** — logika: `HexShape` (klasični + proizvoljni oblici), `BoomSolver`/`BoomPlanner`
+**EditMode 31/31** — logika: `HexShape` (klasični + proizvoljni oblici), `BoomSolver`/`BoomPlanner`
 protiv brute-force-a, hint igre, pravila sesije (talasi, bombe, kamenje, fail, rescue, poeni),
 generator invarijante i raznovrsnost oblika, tutorial tabla, fuzz 90 partija sa rescue-ima,
 **`Daily_DateKeys_AndSeeds_AreDeterministic`** (kalendarski ključevi, prestupna godina, 400
@@ -443,63 +604,98 @@ uzastopnih dana bez duplikata seed-a, isti seed → ista tabla), **`Daily_Streak
 (isti dan bez promene, juče→+1, preskok→1, alive grace, prelaz godine, 14 dana, format share
 teksta), **`Achievements_Evaluate_AllThresholds_AndBits`** (svih 18 pragova, monotoničnost, bitovi),
 **`Warmup_Board_IsCleanClassicHexagon_SolvableInFourTaps`**, **`Themes_UnlockRules_...`**
-(2/3/7/14 dana + 8 dostignuća, maska).
+(2/3/7/14 dana + 8 dostignuća, maska) i novi:
+- **`ChainRank_Ladder_Thresholds_Progress_AndRankUps`** — 10 jedinstvenih imena, strogo rastući
+  pragovi (svaki prag = tačan ulaz u rang, prag−1 ostaje prethodni), clamp za negativne/ogromne
+  skorove, NextThreshold/PointsToNext, Progress 0/0.5/1 i top rang, RankUpIndex (uklj. preskok
+  više rangova), svi menu/profile/game-over/rank-up tekstovi.
+- **`PuzzleMode_Boards_Stars_Unlock_Encoding_AndShare`** — svih 12 tabli: jedinstveni seedovi,
+  deterministična regeneracija, tier opsezi, povezan oblik, par > 0, budžet > par, 2★ prag strogo
+  između para i budžeta; star granice (0 / 1★ na budžetu / 2★ do two / 3★ na paru / 0 preko budžeta);
+  **replay-uje verificirani plan svake table** i dobija 3★ u paru; raznovrsnost veličina, bombe i
+  kamenje u kasnijim puzlima, prvi puzzle čist; unlock pravilo (1★ otvara sledeći), NextToPlay,
+  MergeStars(max), Encode/Decode round-trip + malformed, TotalStars, StarGlyphs, ShareText.
 
-**PlayMode 23/23** — sve iz 0.6 (boot, tapovi kroz ekranske koordinate, hint, streak, rescue kroz
+**PlayMode 25/25** — sve iz 0.6–0.9 (boot, tapovi kroz ekranske koordinate, hint, streak, rescue kroz
 simuliranu reklamu, game over/play again, zoom/pan, pinch + auto-pauza, menu, HOW TO PLAY,
-SETTINGS, reset, tutorijal 3 koraka + skip, telemetrija, svi nivoi 1–20 grade random oblike) plus:
+SETTINGS, reset, tutorijal 3 koraka + skip, telemetrija, svi nivoi 1–20 grade random oblike,
+Daily tok, warmup/replay/share, saveti) plus:
 
-- `Menu_Navigation_HowTo_Settings_Sound_Reset_AndPlay` (ažuriran za novi meni),
-- `Layout_TextsFitSlots_AndUseARealFont` — svi HUD/meni/panel tekstovi (uklj. Daily info u
-  najgorim slučajevima, game over sa replay/share, daily NEXT TRY/PLAY ENDLESS, toast, saveti,
-  replay kartica, PROFILE statovi/18 dostignuća/teme) staju u okvire i imaju font,
-- **`Daily_Challenge_ThreeTries_Streak_Share_Themes_AndVibration`** — Daily dugme, datumski seed,
-  bez tutorijala, pauza sa daily tekstom, 3 pokušaja bez rescue-a, `DAILY DONE` panel, NEXT TRY,
-  treći pokušaj → PLAY ENDLESS, DONE + countdown, sutrašnji dan resetuje pokušaje i daje streak 2,
-  PROFILE statistika, zaključana tema odbija promenu, SUNSET se primenjuje (paleta + rebuild +
-  ponovni PROFILE), povratak na MIDNIGHT, VIBRATION ON/OFF, muzika staje/vraća se sa SOUND.
-- **`Onboarding_WarmupAfterTutorial_Share_AndBestChainReplay`** — tutorijal → nivo 2 je warmup
-  heksagon (tačni pragovi/plan/budžet), streak tip, pad na warmup tabli → Game Over sa `REPLAY ×19`,
-  dostignuća iz tutorial lanca, SHARE tekst + toast, replay brzo premota prvi tap (1 / 4), sam
-  odradi lanac i vrati panel bez promene statistike/dostignuća; drugi replay se preskače tapom.
-- **`Onboarding_OneTimeTips_ForBombs_Stones_AndStreak`** — nivo 3 (bombe) → kartica „GOLD ×2
-  BOMBS“ jednom; nivo 5 (kamenje) → „GREY STONES“ jednom; prvi clear → „STREAK STARTED“ toast
-  jednom; kasnije se ne ponavlja.
+- `RestartButton_Works_AndThereIsNoSkipExploit` — NEW RUN restarts; nema više `SkipButtonText` u HUD-u,
+- `Layout_TextsFitSlots_AndUseARealFont` — svi HUD/meni/panel tekstovi (uklj. Daily dve linije u
+  najgorim slučajevima, Chain Rank pilula/profil/game over, PUZZLES čipovi/stranica, puzzle rezultat
+  i fail panel sa najdužim brojevima, game over sa replay/share, daily NEXT TRY/PLAY ENDLESS, toast,
+  saveti, replay kartica, PROFILE statovi/18 dostignuća/teme) staju u okvire i imaju font,
+- **`ChainRank_ShowsOnMenu_Profile_GameOver_AndRanksUpLive`** — ROOKIE na startu, top rang preko
+  seama, best 390 → clear round 1 → SPARK (rank_up telemetrija + `RANK UP • SPARK` toast + 60 ms
+  haptika), Game Over `PanelRank` sa `NEXT: CHAINER AT 1,200`, meni i PROFILE prate rang.
+- **`Puzzles_Page_Play_Clear_Unlock_Share_Fail_Retry_And_Reset`** — PUZZLES kartica → stranica
+  (PLAY/LOCKED, `TOTAL STARS 0 / 36`), zaključan čip objašnjava uslov, puzzle 1 start (fiksna tabla,
+  `PUZZLE 1`, par pravilo, `RETRY`), pause wording + RETRY, hint playthrough → 3★, `PUZZLE 1 CLEARED`
+  panel (3 zlatne zvezdice, `CLEARED IN 3 TAPS`, `TOTAL STARS 3 / 36`, NEXT/SHARE/PUZZLES), SHARE
+  tekst, NEXT PUZZLE → puzzle 2, waste svih tapova → `OUT OF TAPS` (0★, bez SHARE-a, RETRY/PUZZLES),
+  RETRY → 3★ → 6/36, nazad na PUZZLES stranicu (MASTERED/MASTERED/PLAY/LOCKED, 6/36), RESET
+  PROGRESS briše zvezdice i vraća ROOKIE; dokazano da puzzle ne dira `Best`, `BestLevel`,
+  `GamesPlayed`, `run_end`/`board_clear` telemetriju.
+- `Daily_Challenge_ThreeTries_Streak_Share_Themes_AndVibration`, `Onboarding_Warmup...`,
+  `Onboarding_OneTimeTips...` — ažurirani za dve Daily linije i uklonjen SKIP (i dalje prolaze).
 
 Napomene: u batchmode-u se ne upisuje profil u PlayerPrefs niti telemetrija na disk; PlayerPrefs
 upis je uvek isključen u batch-u, pa se perzistencija na pravoj mašini proverava kroz exe (u ovoj
-sesiji provereno: skor/nivo/daily used/streak/tema se vraćaju posle restarta). Simulirana reklama
-traje 0.25 s u batch-u (1.8 s u exe-u). PlayMode runner je 640×480 pejzaž, pa testovi koji tapkaju
-polja privremeno sakriju HUD dugmad.
+sesiji provereno u exe-u: `Chainoku.Puzzle.Stars` se vraća posle restarta — 6/36 posle dva puzla;
+skor/nivo/daily used/streak/tema). Simulirana reklama traje 0.25 s u batch-u (1.8 s u exe-u).
+PlayMode runner je 640×480 pejzaž, pa testovi koji tapkaju polja privremeno sakriju HUD dugmad.
 
-## Ručna verifikacija alpha 0.9 (Windows exe)
+## Ručna verifikacija alpha 0.10 (Windows exe)
 
-- **Novi gem art** proveren kroz `PrintWindow` screenshot-ove (360×640 i 450×800 prozor) iz finalnog
-  builda: glavni meni i HOW TO PLAY sa novim mini-gemovima, tutorijal (fasetirani 2/3/1 kristali sa
-  bakarnim/zlatnim odsjajem i markerom), warmup tabla, nivo 5 (cyan 4, violet 3, tangerine 2,
-  zlatni ×2 bezel bombe i tamni asteroidi sa kraterima), burst sa prstenovima i zvezdanom prašinom,
-  `SETTINGS` sa tri reda (SOUND / VIBRATION / EFFECTS FULL→LITE→FULL), LITE rebuild canvasa,
-  PROFILE, GAME OVER i **Replay Highlight** end-card (`CHAINOKU • HIGHLIGHT`, `BEST CHAIN ×19`,
-  score, `CAN YOU BEAT IT?`). Screenshotovi su u `docs/screenshots/` (menu, howto, tutorial,
-  gameplay, clear, highlight, profile, settings, gameover).
-- `Chainoku.apk` manifest proveren `aapt2`: `com.hexflow.chainoku`, versionName **0.9.0**,
-  versionCode **9**, targetSdk 36, native-code `arm64-v8a` + `armeabi-v7a`, dozvole samo `VIBRATE`
-  (+ interni `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), label `Chainoku`; **nema INTERNET dozvole**.
-  `aapt2 dump xmltree` potvrđuje `UnityPlayerActivity` sa `enabled=true`, `exported=true` i
+- **Sve novo je provereno kroz `PrintWindow` screenshot-ove finalnog exe-a (360×640)**:
+  - glavni meni: Chain Rank pilula `CHAIN RANK • SPARK` + zlatni progress bar (`810 / 1.200 •
+    NEXT: CHAINER`), tri stat kartice, DAILY CHALLENGE | PUZZLES red (`3 TRIES LEFT / NO SCORE YET`,
+    `6 / 36 STARS / NEXT: PUZZLE 3`), tip linija;
+  - PUZZLES stranica: 12 čipova, `01/02 MASTERED` sa 3 zlatne zvezdice i zlatnim ramom, `03 PLAY`,
+    ostali `LOCKED`, `TOTAL STARS 6 / 36` + bar, BACK; zaključan čip menja notu u
+    `LOCKED • Clear Puzzle 4 to unlock Puzzle 5`;
+  - PUZZLE 1 u igri: HUD bez SKIP-a, `PUZZLE 1`, `TAPS 0 / 5`, pravilo
+    `3 STARS IN 3 TAPS • 2 STARS IN 4 • 1 STAR IN 5`, `RETRY` umesto NEW RUN; rešen sa 3 tapa
+    (cell 4 → 5 → 2) → `PUZZLE 1 CLEARED` panel: 3 velike zlatne zvezdice, `CLEARED IN 3 TAPS`,
+    `PAR 3 • 2 STARS UP TO 4 • BUDGET 5`, `NEW BEST STARS • 3 / 3`, `NEXT PUZZLE`, `SHARE`,
+    `PUZZLES`, `TOTAL STARS 3 / 36`; zatim puzzle 2 isto 3★ → 6 / 36;
+  - nenormalna partija (dev `-seed 12345`): runda 1 očišćena na par bez hint-a (3 tapa) →
+    `RANK UP • SPARK` toast (`Next: CHAINER at 1,200`), sledeća runda opadne budžet → rescue →
+    END RUN → GAME OVER sa `CHAIN RANK • SPARK • NEXT: CHAINER AT 1,200`, zlatni bar i confetti
+    iza panela; MAIN MENU pokazuje SPARK pilulu; PROFILE prikazuje `CHAIN RANK • SPARK • NEXT:
+    CHAINER AT 1,200` iznad footer-a i `RECENT RUNS` bar;
+  - nivo 5 (dev `-seed 12345 -round 5`): novi HUD bez SKIP-a, bombe/kamenje/4-gemovi, toast
+    `ACHIEVEMENT • UNTOUCHED`; SETTINGS `ALPHA 0.10` i reset nota.
+  Screenshotovi su u `docs/screenshots/` (menu, puzzles, puzzle, puzzle_result, gameplay, gameover,
+  profile, settings, clear, highlight, tutorial, howto).
+- **Perzistencija u exe-u:** posle rešena prva dva puzla i restarta (bez `-reset`) meni je pokazao
+  `6 / 36 STARS`; `Chainoku.Puzzle.Stars` se čuva preko PlayerPrefs-a; RESET PROGRESS briše zvezdice
+  (potvrđeno PlayMode testom, u batch-u je `SaveEnabled=false`).
+- `Chainoku.apk` manifest proveren `aapt2`: `com.hexflow.chainoku`, versionName **0.10.0**,
+  versionCode **10**, targetSdk 36, minSdk 25, native-code `arm64-v8a` + `armeabi-v7a`, dozvole samo
+  `VIBRATE` (+ interni `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), label `Chainoku`; **nema INTERNET
+  dozvole**. `aapt2 dump xmltree` potvrđuje `UnityPlayerActivity` `enabled=true`, `exported=true` i
   MAIN/LAUNCHER intent-filterom.
+- **Testovi:** EditMode **31/31**, PlayMode **25/25** posle finalnih izmena; buildovi Windows exe,
+  APK, AAB i zip napravljeni iz istog koda.
 - Safe-area sidrenje je provereno na desktopu i u PlayMode layout testu (gde je safe area = ceo
   ekran); pravi notch/gesture-bar test tek sledi na telefonu. LITE perzistencija (`Chainoku.ReduceFx`)
   radi kao i ostale opcije preko `PlayerPrefs`; u batch testovima `SaveEnabled=false`.
-- Starija funkcionalna verifikacija (0.7/0.8) i dalje važi: tutorijal, warmup, bomba/stone saveti,
-  Save/restore profila, Daily tok, SHARE, REPLAY, teme, haptika/muzika; EditMode **29/29** i
-  PlayMode **23/23** prolaze.
+- Starija funkcionalna verifikacija (0.7–0.9) i dalje važi: tutorijal, warmup, bomba/stone saveti,
+  Save/restore profila, Daily tok, SHARE, REPLAY, teme, haptika/muzika.
 
-## Ograničenja alpha 0.9
+## Ograničenja alpha 0.10
 
-- Profil je **lokalan** (PlayerPrefs): nema naloga, cloud save-a, globalnih rang lista; Daily je
-  „isti seed za sve“, ali nema servera koji čuva rezultate. Datum se uzima sa lokalnog sata uređaja
-  (promena sata menja „današnji“ izazov).
-- Playtest log je lokalni fajl; nema automatskog upload-a.
+- **Nema online takmičenja**: Chain Rank, PUZZLES zvezdice i Daily Challenge su **lokalni** (isti
+  seed za sve, ali bez servera, naloga, globalnih rang lista i bez INTERNET dozvole). „Takmičenje“
+  je protiv sopstvenog najboljeg skora / zvezdica / streak-a i kroz SHARE izazov drugarima; pravi
+  online leaderboard bi zahtevao backend, nalozi/privatnost i INTERNET dozvolu (odluka tek kad
+  korisnik kaže).
+- Profil je **lokalan** (PlayerPrefs): nema cloud save-a; Daily datum se uzima sa lokalnog sata
+  uređaja (promena sata menja „današnji“ izazov).
+- Playtest log je lokalni fajl; nema automatskog upload-a (analizator u `Tools/analyze_stats.ps1`
+  ne poznaje još `puzzle_*`/`rank_up` događaje — sirovi JSONL se može čitati ručno).
 - Reklame su **i dalje simulirane** (overlay sa odbrojavanjem) — nema AdMob-a, IAP-a, interstitial-a.
 - **Haptika i Android share (JNI)** su implementirani i provereni kroz build/manifest, ali **nisu
   pokrenuti na pravom Android uređaju** u ovoj sesiji (nije bilo priključenog telefona). JNI
@@ -508,7 +704,7 @@ polja privremeno sakriju HUD dugmad.
 - Postoji **LITE** režim efekata (SETTINGS → EFFECTS), ali nema odvojenog „reduce transparency“ niti
   lokalizacije UI-ja (UI je na engleskom; Play listing ima EN i SR tekst u `Tools/play_store_listing.md`).
 - Random oblici žive unutar radijusa 4 (61 polje), maksimalno 46 polja; egzaktni solver samo do 19
-  gemova, veće table koriste planer.
+  gemova, veće table koriste planer. Puzzle koriste iste tier-ove (12 tabli, tierovi 1–20).
 - `Chainoku.aab` je potpisan debug ključem; za Play upload treba release keystore. **iOS build
   nije urađen** (čeka Apple Developer nalog).
 - Ime „Chainoku“ je provereno pretragom Play prodavnice i web-a, ali to nije pravna garancija
@@ -516,16 +712,22 @@ polja privremeno sakriju HUD dugmad.
 
 ## Sledeći koraci
 
-1. **Android test na pravom telefonu** (najvažnije): instaliraj `Build\Android\Chainoku.apk`,
-   proveri tutorijal, warmup, bombu/stone savet, pinch/pan, haptiku (SETTINGS → VIBRATION),
-   muziku, SHARE sheet, REPLAY, Daily tok i EXPORT STATS; podeli APK prvom krugu testera i pokupi
-   `chainoku_stats.jsonl`.
-2. **Balans iz podataka**: clear rate po nivoima, gde partije pucaju, koliko Daily pokušaja ljudi
-   troše, koliko traju sesije; po potrebi podesiti tier-ove/slack i težinu Daily-ja.
-3. **ASO grafike**: 4–8 screenshotova u 1080×1920 + feature graphic 1024×500 + kratak klip
+1. **Android test na pravom telefonu** (najvažnije): instaliraj `Build\Android\Chainoku.apk`
+   (33.3 MB, 0.10.0 / 10), proveri ikonu/launcher, tutorijal, warmup, bombu/stone savet, pinch/pan,
+   haptiku (SETTINGS → VIBRATION), muziku, SHARE sheet (uklj. puzzle share), REPLAY, Daily tok,
+   PUZZLES tok (3★, pad, RETRY, otključavanje, perzistencija posle restarta), Chain Rank pilulu i
+   EXPORT STATS; podeli APK prvom krugu testera i pokupi `chainoku_stats.jsonl`.
+2. **Balans iz podataka**: clear rate po nivoima, gde partije pucaju, koliko Daily pokušaja i
+   PUZZLES tabli ljudi troše, koji je tipičan best skor (da li su pragovi rangova 400…65.000
+   odgovarajući), koliko traju sesije; po potrebi podesiti tier-ove/slack, parove puzli ili pragove
+   rangova.
+3. **Analiza telemetrije**: dodati `puzzle_*` i `rank_up` u `Tools/analyze_stats.ps1` (funnel po
+   puzlu, 3★ stopa, gde ljudi odustaju, rank distribucija).
+4. **ASO grafike**: 4–8 screenshotova u 1080×1920 + feature graphic 1024×500 + kratak klip
    (replay najboljeg lanca je gotov snimak); release keystore, Data safety, closed test.
-4. **Monetizacija tek kad korisnik kaže** (posle podataka o retenciji): prava rewarded reklama na
-   WATCH AD (samo klasična partija, nikad Daily), eventualno „remove ads“ IAP; tada ažurirati Ads
-   deklaraciju u Play Console.
-5. **Opciono iz F**: lokalizacija UI-ja (sr/en), dodatni režimi (Challenge Mode / kolekcija), iOS kad se plati
-   Apple Developer ($99).
+5. **Monetizacija tek kad korisnik kaže** (posle podataka o retenciji): prava rewarded reklama na
+   WATCH AD (samo klasična partija, nikad Daily/Puzzles), eventualno „remove ads“ IAP; tada
+   ažurirati Ads deklaraciju u Play Console.
+6. **Opciono iz F / ako se odustane od offline ograničenja**: online leaderboard / nedeljna liga za
+   Daily i PUZZLES (backend + INTERNET dozvola + privacy), kolekcija skinova, lokalizacija UI-ja
+   (sr/en), iOS kad se plati Apple Developer ($99).

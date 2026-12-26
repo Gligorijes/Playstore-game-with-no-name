@@ -1,4 +1,4 @@
-# Chainoku — Play Store listing (ASO paket, alpha 0.8)
+# Chainoku — Play Store listing (ASO paket, alpha 0.10)
 
 Sve ispod je tekst koji se kopira u Play Console (App content / Main store listing) plus checklista
 za grafiku i odgovore za Data safety. Naslovi i kratki opisi su tvrdo ograničeni (30 / 80 znakova).
@@ -34,6 +34,12 @@ DAILY CHALLENGE
 Everyone gets the same date-seeded board sequence today. You have 3 tries, no rescues, and one
 shared score to compare. Come back tomorrow to keep your daily streak alive — and unlock colour
 themes along the way (2, 3, 7 and 14-day milestones).
+
+CHAIN RANK & PUZZLES
+Climb 10 Chain Ranks (Rookie to Chain Legend) with your best score and watch the progress bar
+fill. Then take on 12 deterministic Puzzles shared by every player: clear each board within par
+for 3 stars, earn up to 36 stars, and unlock the next puzzle with every clean clear. Share any
+puzzle result to challenge your friends.
 
 ACHIEVEMENTS & THEMES
 18 achievements to chase, 6 unlockable gem themes (Midnight, Sunset, Ocean, Neon, Forest, Royal)
@@ -89,6 +95,12 @@ DNEVNI IZAZOV
 Svi dobijaju isti niz tabla za taj datum. Imaš 3 pokušaja, bez rescue-a, i jedan rezultat za
 poređenje. Vrati se sutra da sačuvaš dnevni streak i otključaš teme boja (2, 3, 7 i 14 dana).
 
+CHAIN RANK I PUZZLES
+Napreduj kroz 10 Chain Rank-ova (Rookie do Chain Legend) sa najboljim skorom i gledaj kako se
+puni progress bar. Zatim uzmi 12 fiksnih puzli koje su iste za sve igrače: očisti tablu na paru
+za 3 zvezdice, skupi do 36 zvezdica i svakim čistim čišćenjem otključaj sledeći puzzle. Podeli
+rezultat puzla i izazovi društvo.
+
 DOSTIGNUĆA I TEME
 18 dostignuća, 6 tema za gemove koje se otključavaju (Midnight, Sunset, Ocean, Neon, Forest,
 Royal) i profil sa najboljim lancem, statistikom i poslednjih 10 partija.
@@ -117,8 +129,9 @@ Predlog 6 screenshotova sa natpisima (redom kojim idu u Play):
 2. Lanac u toku (prstenovi + „CHAIN ×19“) — *Tap. Burst. Watch it cascade.*
 3. Veća tabla sa zlatnim bombama i kamenjem — *Gold ×2 bombs and stones: plan around them.*
 4. „MEGA CHAIN ×N“ / LEVEL CLEAR baner sa streak množiteljem — *Build a STREAK. Multiply the bonus.*
-5. Daily Challenge tabla ili Game Over „NEXT TRY • 2 LEFT“ — *Same Daily Challenge for everyone. 3 tries a day.*
-6. Profile stranica sa dostignućima/delimično otključanim temama — *18 achievements. 6 themes to unlock.*
+5. Daily Challenge ili Game Over „NEXT TRY • 2 LEFT“ — *Same Daily Challenge for everyone. 3 tries a day.*
+6. PUZZLES stranica sa zvezdicama (MASTERED / PLAY / LOCKED) ili Chain Rank pilula — *12 puzzles. 36 stars. 10 ranks to climb.*
+7. Profile stranica sa dostignućima/delimično otključanim temama — *18 achievements. 6 themes to unlock.*
 
 ## 4. Play Console — App content odgovori (predlog)
 

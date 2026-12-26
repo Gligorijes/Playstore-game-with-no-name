@@ -743,7 +743,7 @@ namespace BoomChain.View
         }
 
         /// <summary>Big "LEVEL CLEAR" banner; the points roll up, then streak and big-chain notes are shown.</summary>
-        public void ShowClearBanner(int points, int multiplier, int chainCount = 0)
+        public void ShowClearBanner(int points, int multiplier, int chainCount = 0, string tag = null)
         {
             int mainSize = Mathf.RoundToInt(74f * EffScale);
             int subSize = Mathf.RoundToInt(58f * EffScale);
@@ -754,7 +754,8 @@ namespace BoomChain.View
             Text main = UiKit.NewText(_fx, "ClearBanner", "LEVEL CLEAR", mainSize, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
             main.rectTransform.PlaceInCenter(new Vector2(0f, 46f), new Vector2(920f, 100f));
 
-            string suffix = (multiplier > 1 ? "   ×" + multiplier + " STREAK" : "") + (chainCount >= 12 ? "   •   " + chainCount + "-CHAIN!" : "");
+            string suffix = (multiplier > 1 ? "   ×" + multiplier + " STREAK" : "") + (chainCount >= 12 ? "   •   " + chainCount + "-CHAIN!" : "")
+                + (!string.IsNullOrEmpty(tag) ? "   •   " + tag : "");
             Text subShadow = UiKit.NewText(_fx, "ClearBannerSubShadow", "+0" + suffix, subSize, new Color(0.02f, 0.03f, 0.08f, 0f), TextAnchor.MiddleCenter, FontStyle.Bold);
             subShadow.rectTransform.PlaceInCenter(new Vector2(0f, -48f), new Vector2(1020f, 88f));
             Text sub = UiKit.NewText(_fx, "ClearBannerSub", "+0" + suffix, subSize, BoomPalette.WithAlpha(BoomPalette.TextMain, 0f), TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -834,6 +835,104 @@ namespace BoomChain.View
             if (sub != null) Destroy(sub.gameObject);
             if (subShadow != null) Destroy(subShadow.gameObject);
             if (glow != null) Destroy(glow.gameObject);
+        }
+
+        /// <summary>Puzzle clear banner: title, three star sprites popping in (gold = earned) and the tap summary.</summary>
+        public void ShowPuzzleBanner(int earnedStars, int tapsUsed, int parTaps)
+        {
+            if (_fx == null) return;
+            int earned = Mathf.Clamp(earnedStars, 0, 3);
+            int mainSize = Mathf.RoundToInt(74f * EffScale);
+            Image glow = UiKit.NewImage(_fx, "PuzzleBannerGlow", ProcSprites.Glow, BoomPalette.WithAlpha(BoomPalette.Gold, 0.32f));
+            glow.rectTransform.PlaceInCenter(new Vector2(0f, 40f), new Vector2(900f, 360f));
+            Text mainShadow = UiKit.NewText(_fx, "PuzzleBannerShadow", "PUZZLE CLEARED", mainSize, new Color(0.02f, 0.03f, 0.08f, 0.6f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            mainShadow.rectTransform.PlaceInCenter(new Vector2(0f, 90f), new Vector2(940f, 100f));
+            Text main = UiKit.NewText(_fx, "PuzzleBanner", "PUZZLE CLEARED", mainSize, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            main.rectTransform.PlaceInCenter(new Vector2(0f, 96f), new Vector2(940f, 100f));
+
+            Image[] stars = new Image[3];
+            for (int i = 0; i < 3; i++)
+            {
+                bool on = i < earned;
+                float size = on ? 116f : 92f;
+                Image star = UiKit.NewImage(_fx, "PuzzleBannerStar" + i, ProcSprites.Star,
+                    on ? BoomPalette.Gold : BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.26f));
+                star.rectTransform.PlaceInCenter(new Vector2((i - 1) * 136f, -28f), new Vector2(size, size));
+                star.rectTransform.localScale = Vector3.zero;
+                stars[i] = star;
+            }
+
+            string subLine = Mathf.Max(1, tapsUsed) + (tapsUsed == 1 ? " tap" : " taps") + "  \u2022  par " + Mathf.Max(1, parTaps) +
+                "  \u2022  " + earned + " / 3 stars";
+            Text subShadow = UiKit.NewText(_fx, "PuzzleBannerSubShadow", subLine, 38, new Color(0.02f, 0.03f, 0.08f, 0.6f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            subShadow.rectTransform.PlaceInCenter(new Vector2(0f, -142f), new Vector2(940f, 54f));
+            Text sub = UiKit.NewText(_fx, "PuzzleBannerSub", subLine, 38, BoomPalette.TextMain, TextAnchor.MiddleCenter, FontStyle.Bold);
+            sub.rectTransform.PlaceInCenter(new Vector2(0f, -138f), new Vector2(940f, 54f));
+            StartCoroutine(PuzzleBannerAnim(main, mainShadow, sub, subShadow, glow, stars, earned));
+        }
+
+        private IEnumerator PuzzleBannerAnim(Text main, Text mainShadow, Text sub, Text subShadow, Image glow, Image[] stars, int earned)
+        {
+            main.rectTransform.localScale = Vector3.one * 0.4f;
+            mainShadow.rectTransform.localScale = Vector3.one * 0.4f;
+            sub.rectTransform.localScale = Vector3.one * 0.6f;
+            subShadow.rectTransform.localScale = Vector3.one * 0.6f;
+            yield return UiKit.Tween(0.18f, k =>
+            {
+                float s = Mathf.LerpUnclamped(0.4f, 1.12f, k);
+                if (main != null) main.rectTransform.localScale = Vector3.one * s;
+                if (mainShadow != null) mainShadow.rectTransform.localScale = Vector3.one * s;
+            }, UiKit.EaseOutBack);
+            for (int i = 0; i < 3; i++)
+            {
+                StartCoroutine(StarPop(stars[i], i < earned));
+                yield return UiKit.WaitSeconds(0.09f);
+            }
+            yield return UiKit.WaitSeconds(0.32f);
+
+            Color mainBase = BoomPalette.Gold;
+            Color subBase = BoomPalette.TextMain;
+            Color glowBase = BoomPalette.Gold;
+            Color[] starBase = new Color[3];
+            bool[] starEarned = new bool[3];
+            for (int i = 0; i < 3; i++)
+            {
+                starEarned[i] = i < earned;
+                starBase[i] = starEarned[i] ? BoomPalette.Gold : BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.26f);
+            }
+            yield return UiKit.Tween(0.20f, k =>
+            {
+                float a = 1f - k;
+                if (main != null) main.color = BoomPalette.WithAlpha(mainBase, a);
+                if (mainShadow != null) mainShadow.color = new Color(0.02f, 0.03f, 0.08f, 0.60f * a);
+                if (sub != null) sub.color = BoomPalette.WithAlpha(subBase, a);
+                if (subShadow != null) subShadow.color = new Color(0.02f, 0.03f, 0.08f, 0.60f * a);
+                if (glow != null) glow.color = BoomPalette.WithAlpha(glowBase, 0.32f * a);
+                for (int i = 0; i < 3; i++)
+                {
+                    if (stars[i] != null) stars[i].color = BoomPalette.WithAlpha(starBase[i], a);
+                }
+            }, UiKit.EaseOutCubic);
+            if (main != null) Destroy(main.gameObject);
+            if (mainShadow != null) Destroy(mainShadow.gameObject);
+            if (sub != null) Destroy(sub.gameObject);
+            if (subShadow != null) Destroy(subShadow.gameObject);
+            if (glow != null) Destroy(glow.gameObject);
+            for (int i = 0; i < 3; i++) if (stars != null && stars[i] != null) Destroy(stars[i].gameObject);
+        }
+
+        private static IEnumerator StarPop(Image star, bool earned)
+        {
+            if (star == null) yield break;
+            float peak = earned ? 1.20f : 0.94f;
+            yield return UiKit.Tween(0.2f, k =>
+            {
+                if (star != null) star.rectTransform.localScale = Vector3.one * Mathf.LerpUnclamped(0.05f, peak, k);
+            }, UiKit.EaseOutBack);
+            yield return UiKit.Tween(0.12f, k =>
+            {
+                if (star != null) star.rectTransform.localScale = Vector3.one * Mathf.LerpUnclamped(peak, 1f, k);
+            }, UiKit.EaseOutCubic);
         }
 
         /// <summary>Floating "+N" above a gem for the points a tap just earned.</summary>

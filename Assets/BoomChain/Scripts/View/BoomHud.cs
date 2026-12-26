@@ -14,7 +14,7 @@ namespace BoomChain.View
     /// </summary>
     public sealed class BoomHud : MonoBehaviour
     {
-        public enum OverlayKind { None, Rescue, GameOver, Pause }
+        public enum OverlayKind { None, Rescue, GameOver, Pause, Puzzle }
 
         public sealed class HudButton
         {
@@ -37,7 +37,6 @@ namespace BoomChain.View
 
         private HudButton _hintButton;
         private HudButton _restartButton;
-        private HudButton _skipButton;
         private HudButton _pauseButton;
         private HudButton _zoomInButton;
         private HudButton _zoomOutButton;
@@ -53,6 +52,14 @@ namespace BoomChain.View
         private Text _panelLine1;
         private Text _panelLine2;
         private Text _panelScore;
+        private Text _panelRank;
+        private Image _panelRankBarTrack;
+        private Image _panelRankBarFill;
+        private RectTransform _panelStars;
+        private Image _panelStarsGlow;
+        private readonly Image[] _starIcons = new Image[3];
+        private int _puzzleResultEarned = -1;
+        private bool _puzzleResultSolved;
         private Coroutine _panelCo;
         private Coroutine _levelPunch;
         private Coroutine _scorePunch;
@@ -107,7 +114,6 @@ namespace BoomChain.View
 
         public HudButton HintButton { get { return _hintButton; } }
         public HudButton RestartButton { get { return _restartButton; } }
-        public HudButton SkipButton { get { return _skipButton; } }
         public HudButton PauseButton { get { return _pauseButton; } }
         public HudButton ZoomInButton { get { return _zoomInButton; } }
         public HudButton ZoomOutButton { get { return _zoomOutButton; } }
@@ -122,6 +128,9 @@ namespace BoomChain.View
         public bool OverlayActive { get; private set; }
         public OverlayKind Overlay { get; private set; }
         public bool AdActive { get { return _adActive; } }
+        public int PuzzleResultEarnedStars { get { return _puzzleResultEarned; } }
+        public bool PuzzleResultSolved { get { return _puzzleResultSolved; } }
+        public Image PuzzleStar(int index) { return index >= 0 && index < 3 ? _starIcons[index] : null; }
 
         // ------------------------------------------------------------------ construction
 
@@ -176,11 +185,9 @@ namespace BoomChain.View
             _bestValue = UiKit.NewText(bestChip.transform, "BestValue", "0", 46, BoomPalette.Gold, TextAnchor.UpperRight, FontStyle.Bold);
             _bestValue.rectTransform.Place(new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-18f, -42f), new Vector2(226f, 58f));
 
-            // PAUSE / SKIP pills under the cards (big, easy to hit).
+            // PAUSE pill under the taps card (big, easy to hit).
             _pauseButton = MakeButton(root, "Pause", "PAUSE", 26, BoomPalette.Rgb(26, 22, 72, 244), BoomPalette.Rgb(214, 224, 255),
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(36f, -176f), new Vector2(196f, 116f), true);
-            _skipButton = MakeButton(root, "Skip", "SKIP", 26, BoomPalette.Rgb(26, 22, 72, 244), BoomPalette.Rgb(214, 224, 255),
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-36f, -176f), new Vector2(196f, 116f), true);
 
             // Rules card: two lines on a glass plate between PAUSE/SKIP and the board.
             Image rulesCard = UiKit.NewImage(root, "RulesCard", ProcSprites.RoundedRectGradient, BoomPalette.Rgb(10, 9, 40, 198), true);
@@ -243,6 +250,9 @@ namespace BoomChain.View
             _dim = UiKit.NewImage(root, "Dim", null, new Color(0.008f, 0.006f, 0.035f, 0.85f));
             _dim.rectTransform.AnchorStretch();
 
+            // Confetti sits above the dim wash but behind the panel, so it never covers the result text.
+            _celebrateLayer = UiKit.Rect("Celebrate", root).AnchorStretch();
+
             _panelShadow = UiKit.NewImage(root, "PanelShadow", ProcSprites.Shadow, UiStyle.ShadowColor(0.68f), true);
             _panelShadow.rectTransform.PlaceInCenter(new Vector2(0f, 14f), new Vector2(1140f, 1120f));
 
@@ -275,6 +285,28 @@ namespace BoomChain.View
             _panelScore = UiKit.NewText(_panel, "PanelScore", "", 40, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
             _panelScore.rectTransform.PlaceInCenter(new Vector2(0f, 108f), new Vector2(880f, 58f));
 
+            // Rank line + progress bar (game over) and the three-star row (puzzle result).
+            _panelRank = UiKit.NewText(_panel, "PanelRank", "", 30, BoomPalette.TextCaption, TextAnchor.MiddleCenter, FontStyle.Bold);
+            _panelRank.rectTransform.PlaceInCenter(new Vector2(0f, -342f), new Vector2(900f, 44f));
+            _panelRankBarTrack = UiKit.NewImage(_panel, "PanelRankTrack", ProcSprites.RoundedRect, BoomPalette.Rgb(8, 7, 30, 230), true);
+            _panelRankBarTrack.rectTransform.PlaceInCenter(new Vector2(0f, -388f), new Vector2(700f, 14f));
+            _panelRankBarFill = UiKit.NewImage(_panelRankBarTrack.transform, "PanelRankBarFill", ProcSprites.RoundedRect, BoomPalette.Gold, true);
+            _panelRankBarFill.rectTransform.Place(new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(700f, 14f));
+            _panelRank.gameObject.SetActive(false);
+            _panelRankBarTrack.gameObject.SetActive(false);
+
+            _panelStars = UiKit.Rect("PanelStars", _panel);
+            _panelStars.PlaceInCenter(new Vector2(0f, 252f), new Vector2(780f, 190f));
+            _panelStarsGlow = UiKit.NewImage(_panelStars, "PanelStarsGlow", ProcSprites.Glow, BoomPalette.WithAlpha(BoomPalette.Gold, 0.24f));
+            _panelStarsGlow.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(720f, 300f));
+            for (int i = 0; i < 3; i++)
+            {
+                Image star = UiKit.NewImage(_panelStars, "PuzzleStar" + i, ProcSprites.Star, BoomPalette.Gold);
+                star.rectTransform.PlaceInCenter(new Vector2((i - 1) * 182f, 0f), new Vector2(150f, 150f));
+                _starIcons[i] = star;
+            }
+            _panelStars.gameObject.SetActive(false);
+
             _overlayButton = MakeButton(_panel, "Primary", "WATCH AD", 46, BoomPalette.Rgb(78, 74, 255, 255), BoomPalette.Rgb(246, 249, 255),
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -36f), new Vector2(800f, 170f), false, false);
             _overlaySecondary = MakeButton(_panel, "Secondary", "END RUN", 36, BoomPalette.Rgb(30, 26, 84, 255), BoomPalette.Rgb(212, 224, 252),
@@ -293,9 +325,6 @@ namespace BoomChain.View
             Overlay = OverlayKind.None;
 
             BuildAdOverlay(root);
-
-            // Confetti for a new best on the game-over panel; the last child draws above everything.
-            _celebrateLayer = UiKit.Rect("Celebrate", root).AnchorStretch();
 
             BuildToast(root);
             BuildReplayEndCard(root);
@@ -488,16 +517,16 @@ namespace BoomChain.View
 
         // ------------------------------------------------------------------ updates from the app
 
-        public void SetLevel(int round, bool daily = false)
+        public void SetLevel(int round, bool daily = false, bool puzzle = false)
         {
-            _levelText.text = daily ? "DAILY " + round : "LEVEL " + round;
+            _levelText.text = puzzle ? "PUZZLE " + round : daily ? "DAILY " + round : "LEVEL " + round;
             if (_levelShadow != null)
             {
                 _levelShadow.text = _levelText.text;
-                _levelShadow.color = daily ? BoomPalette.WithAlpha(BoomPalette.Gold, 0.50f) : new Color(0.01f, 0.02f, 0.05f, 0.55f);
+                _levelShadow.color = daily || puzzle ? BoomPalette.WithAlpha(BoomPalette.Gold, 0.50f) : new Color(0.01f, 0.02f, 0.05f, 0.55f);
             }
-            if (_levelGlow != null) _levelGlow.color = BoomPalette.WithAlpha(daily ? BoomPalette.Gold : BoomPalette.Tile3Cool, 0.16f);
-            int key = round + (daily ? 100000 : 0);
+            if (_levelGlow != null) _levelGlow.color = BoomPalette.WithAlpha(daily || puzzle ? BoomPalette.Gold : BoomPalette.Tile3Cool, 0.16f);
+            int key = round + (daily ? 100000 : 0) + (puzzle ? 200000 : 0);
             if (key != _shownLevel)
             {
                 bool animate = _shownLevel >= 0;
@@ -554,6 +583,12 @@ namespace BoomChain.View
         public void SetHintText(string text)
         {
             _hintLabel.text = text ?? string.Empty;
+        }
+
+        /// <summary>Bottom-right action label: NEW RUN in endless, RETRY in puzzle mode.</summary>
+        public void SetRestartLabel(string label)
+        {
+            if (_restartButton != null) _restartButton.Label.text = string.IsNullOrEmpty(label) ? "NEW RUN" : label;
         }
 
         /// <summary>Extra rule line shown only on levels with bombs or stones.</summary>
@@ -637,11 +672,22 @@ namespace BoomChain.View
 
         // ------------------------------------------------------------------ overlays
 
+        /// <summary>Hides the puzzle star row / rank strip (every non-relevant overlay calls this first).</summary>
+        private void HidePanelExtras()
+        {
+            if (_panelStars != null) _panelStars.gameObject.SetActive(false);
+            if (_panelRank != null) _panelRank.gameObject.SetActive(false);
+            if (_panelRankBarTrack != null) _panelRankBarTrack.gameObject.SetActive(false);
+            _puzzleResultEarned = -1;
+            _puzzleResultSolved = false;
+        }
+
         public void ShowRescue(int tapsUsed, int limit, int remainingGems, int scoreIfFinish, int rescueTaps, string rescueTag)
         {
             StopOverlayAnim();
             OverlayActive = true;
             Overlay = OverlayKind.Rescue;
+            HidePanelExtras();
 
             _panelTitle.text = "OUT OF TAPS";
             _panelTitle.color = BoomPalette.TextWarn;
@@ -683,11 +729,12 @@ namespace BoomChain.View
             ShowPanel();
         }
 
-        public void ShowGameOver(int finalScore, int bestScore, bool newBest, int reachedRound, int boardsCleared, int bestChain, string title = null, int replayChain = 0, string primaryLabel = null)
+        public void ShowGameOver(int finalScore, int bestScore, bool newBest, int reachedRound, int boardsCleared, int bestChain, string title = null, int replayChain = 0, string primaryLabel = null, string rankLine = null, float rankProgress = -1f)
         {
             StopOverlayAnim();
             OverlayActive = true;
             Overlay = OverlayKind.GameOver;
+            HidePanelExtras();
 
             _panelTitle.text = string.IsNullOrEmpty(title) ? "GAME OVER" : title;
             _panelTitle.color = BoomPalette.TextWarn;
@@ -713,6 +760,21 @@ namespace BoomChain.View
             _panelScore.color = BoomPalette.TextCaption;
             _panelScore.fontSize = 32;
             _panelScore.rectTransform.PlaceInCenter(new Vector2(0f, 98f), new Vector2(920f, 48f));
+
+            if (!string.IsNullOrEmpty(rankLine) && _panelRank != null)
+            {
+                _panelRank.text = rankLine;
+                _panelRank.color = newBest ? BoomPalette.Gold : BoomPalette.Rgb(200, 214, 248, 255);
+                _panelRank.gameObject.SetActive(true);
+                if (rankProgress >= 0f && _panelRankBarTrack != null && _panelRankBarFill != null)
+                {
+                    float p = Mathf.Clamp01(rankProgress);
+                    _panelRankBarFill.rectTransform.sizeDelta = new Vector2(700f * p, 14f);
+                    _panelRankBarFill.enabled = p > 0.0005f;
+                    _panelRankBarFill.color = newBest ? BoomPalette.Gold : Color.Lerp(BoomPalette.Tile4Cool, BoomPalette.Gold, 0.55f);
+                    _panelRankBarTrack.gameObject.SetActive(true);
+                }
+            }
 
             bool customPrimary = !string.IsNullOrEmpty(primaryLabel);
             _overlayButton.Label.text = customPrimary ? primaryLabel : "PLAY AGAIN";
@@ -750,11 +812,122 @@ namespace BoomChain.View
             ShowPanel();
         }
 
-        public void ShowPause(int level, int score, int streak, int best, int rescuesLeft, bool soundOn, bool daily = false, string scoreLabel = null)
+        private static readonly Color RankStripColor = new Color(1f, 0.84f, 0.38f, 1f);
+
+        /// <summary>
+        /// Puzzle result panel: three large stars (filled for earned), tap par / thresholds, the
+        /// best stars kept and the action buttons. `nextExists` keeps the next-puzzle shortcut;
+        /// the last puzzle returns to the list instead.
+        /// </summary>
+        public void ShowPuzzleResult(int puzzleIndex, bool solved, int earnedStars, int bestStars, bool newBestStars,
+            int tapsUsed, int parTaps, int twoStarTaps, int budget, int totalStars, int maxStars, bool nextExists)
+        {
+            StopOverlayAnim();
+            OverlayActive = true;
+            Overlay = OverlayKind.Puzzle;
+            HidePanelExtras();
+
+            int number = Mathf.Max(1, puzzleIndex + 1);
+            int earned = solved ? Mathf.Clamp(earnedStars, 0, 3) : 0;
+            _puzzleResultEarned = earned;
+            _puzzleResultSolved = solved;
+
+            _panelTitle.text = solved ? "PUZZLE " + number + " CLEARED" : "OUT OF TAPS";
+            _panelTitle.color = solved ? BoomPalette.Gold : BoomPalette.TextWarn;
+            if (_panelTitleGlow != null)
+            {
+                _panelTitleGlow.color = BoomPalette.WithAlpha(solved ? BoomPalette.Gold : BoomPalette.TextWarn, 0.20f);
+                _panelTitleGlow.rectTransform.anchoredPosition = new Vector2(0f, 370f);
+            }
+            _panelTitle.fontSize = solved ? 60 : 64;
+            _panelTitle.rectTransform.PlaceInCenter(new Vector2(0f, 370f), new Vector2(900f, 94f));
+
+            // Three big stars above the numbers.
+            if (_panelStars != null)
+            {
+                _panelStars.gameObject.SetActive(true);
+                if (_panelStarsGlow != null) _panelStarsGlow.color = BoomPalette.WithAlpha(BoomPalette.Gold, earned > 0 ? 0.26f : 0.08f);
+                for (int i = 0; i < 3; i++)
+                {
+                    Image star = _starIcons[i];
+                    if (star == null) continue;
+                    bool on = i < earned;
+                    star.color = on ? BoomPalette.Gold : BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.26f);
+                    star.rectTransform.localScale = Vector3.one * (on ? 1f : 0.82f);
+                }
+            }
+
+            _panelLine1.text = solved
+                ? "CLEARED IN " + Mathf.Max(1, tapsUsed) + (tapsUsed == 1 ? " TAP" : " TAPS")
+                : Mathf.Max(0, tapsUsed) + " / " + Mathf.Max(1, budget) + " TAPS USED";
+            _panelLine1.color = BoomPalette.TextMain;
+            _panelLine1.fontSize = 42;
+            _panelLine1.rectTransform.PlaceInCenter(new Vector2(0f, 140f), new Vector2(880f, 58f));
+
+            _panelLine2.text = "PAR " + Mathf.Max(1, parTaps) + "  \u2022  2 STARS UP TO " + Mathf.Max(1, twoStarTaps) + "  \u2022  BUDGET " + Mathf.Max(1, budget);
+            _panelLine2.color = BoomPalette.TextCaption;
+            _panelLine2.fontSize = 28;
+            _panelLine2.rectTransform.PlaceInCenter(new Vector2(0f, 90f), new Vector2(920f, 44f));
+
+            if (solved)
+            {
+                _panelScore.text = newBestStars
+                    ? "NEW BEST STARS  \u2022  " + bestStars + " / 3"
+                    : "BEST " + bestStars + " / 3 STARS  \u2022  TOTAL " + totalStars + " / " + maxStars;
+                _panelScore.color = newBestStars ? BoomPalette.Gold : BoomPalette.TextCaption;
+            }
+            else
+            {
+                _panelScore.text = "BEST " + bestStars + " / 3 STARS  \u2022  TRY AGAIN!";
+                _panelScore.color = BoomPalette.TextCaption;
+            }
+            _panelScore.fontSize = 32;
+            _panelScore.rectTransform.PlaceInCenter(new Vector2(0f, 44f), new Vector2(920f, 44f));
+
+            _overlayButton.Label.text = solved ? (nextExists ? "NEXT PUZZLE" : "BACK TO PUZZLES") : "RETRY PUZZLE";
+            _overlayButton.Label.fontSize = 46;
+            _overlayButton.Rect.gameObject.SetActive(true);
+            PlaceOverlayButton(_overlayButton, new Vector2(0f, -68f), new Vector2(800f, 156f));
+
+            _overlayTertiary.Rect.gameObject.SetActive(false);
+            _overlaySound.Rect.gameObject.SetActive(false);
+            _overlaySecondary.Rect.gameObject.SetActive(true);
+            if (solved)
+            {
+                _overlayShare.Label.text = "SHARE";
+                _overlayShare.Label.fontSize = 32;
+                _overlayShare.Rect.gameObject.SetActive(true);
+                PlaceOverlayButton(_overlayShare, new Vector2(-196f, -222f), new Vector2(368f, 132f));
+                _overlaySecondary.Label.text = nextExists ? "PUZZLES" : "MAIN MENU";
+                _overlaySecondary.Label.fontSize = 32;
+                PlaceOverlayButton(_overlaySecondary, new Vector2(196f, -222f), new Vector2(368f, 132f));
+            }
+            else
+            {
+                _overlayShare.Rect.gameObject.SetActive(false);
+                _overlaySecondary.Label.text = "PUZZLES";
+                _overlaySecondary.Label.fontSize = 36;
+                PlaceOverlayButton(_overlaySecondary, new Vector2(0f, -222f), new Vector2(800f, 132f));
+            }
+
+            if (_panelRank != null)
+            {
+                _panelRank.text = "TOTAL STARS  " + Mathf.Max(0, totalStars) + " / " + Mathf.Max(1, maxStars);
+                _panelRank.color = RankStripColor;
+                _panelRank.fontSize = 30;
+                _panelRank.rectTransform.PlaceInCenter(new Vector2(0f, -344f), new Vector2(900f, 44f));
+                _panelRank.gameObject.SetActive(true);
+            }
+
+            ShowPanel();
+        }
+
+        public void ShowPause(int level, int score, int streak, int best, int rescuesLeft, bool soundOn, bool daily = false, string scoreLabel = null, string levelLabel = null, string tertiaryLabel = null)
         {
             StopOverlayAnim();
             OverlayActive = true;
             Overlay = OverlayKind.Pause;
+            HidePanelExtras();
 
             _panelTitle.text = "PAUSED";
             _panelTitle.color = BoomPalette.Gold;
@@ -766,17 +939,18 @@ namespace BoomChain.View
             _panelTitle.fontSize = 64;
             _panelTitle.rectTransform.PlaceInCenter(new Vector2(0f, 370f), new Vector2(900f, 94f));
 
-            _panelLine1.text = "Level " + level + "   •   Score " + Mathf.Max(0, score);
+            _panelLine1.text = (string.IsNullOrEmpty(levelLabel) ? "Level " + level : levelLabel) + "   \u2022   Score " + Mathf.Max(0, score);
             _panelLine1.color = BoomPalette.TextMain;
             _panelLine1.fontSize = 46;
             _panelLine1.rectTransform.PlaceInCenter(new Vector2(0f, 252f), new Vector2(900f, 66f));
 
-            _panelLine2.text = "BEST " + Mathf.Max(0, best) + (streak > 0 ? "   •   STREAK ×" + (streak + 1) : "");
+            _panelLine2.text = "BEST " + Mathf.Max(0, best) + (streak > 0 ? "   \u2022   STREAK \u00D7" + (streak + 1) : "");
             _panelLine2.color = BoomPalette.TextCaption;
             _panelLine2.fontSize = 34;
             _panelLine2.rectTransform.PlaceInCenter(new Vector2(0f, 184f), new Vector2(900f, 52f));
 
-            _panelScore.text = daily ? (string.IsNullOrEmpty(scoreLabel) ? "Daily Challenge  •  leaving ends this try" : scoreLabel) : "Rescues left: " + rescuesLeft + " of 3";
+            _panelScore.text = !string.IsNullOrEmpty(scoreLabel) ? scoreLabel
+                : (daily ? "Daily Challenge  \u2022  leaving ends this try" : "Rescues left: " + rescuesLeft + " of 3");
             _panelScore.color = BoomPalette.Gold;
             _panelScore.fontSize = 38;
             _panelScore.rectTransform.PlaceInCenter(new Vector2(0f, 116f), new Vector2(900f, 54f));
@@ -786,7 +960,7 @@ namespace BoomChain.View
             _overlayButton.Rect.gameObject.SetActive(true);
             PlaceOverlayButton(_overlayButton, new Vector2(0f, -36f), new Vector2(800f, 170f));
 
-            _overlayTertiary.Label.text = "NEW RUN";
+            _overlayTertiary.Label.text = string.IsNullOrEmpty(tertiaryLabel) ? "NEW RUN" : tertiaryLabel;
             _overlayTertiary.Label.fontSize = 36;
             _overlayTertiary.Rect.gameObject.SetActive(true);
             PlaceOverlayButton(_overlayTertiary, new Vector2(-192f, -212f), new Vector2(368f, 136f));

@@ -51,7 +51,6 @@ namespace BoomChain.Tests
         {
             app.Hud.HintButton.Rect.gameObject.SetActive(active);
             app.Hud.RestartButton.Rect.gameObject.SetActive(active);
-            app.Hud.SkipButton.Rect.gameObject.SetActive(active);
             app.Hud.PauseButton.Rect.gameObject.SetActive(active);
             app.Hud.ZoomInButton.Rect.gameObject.SetActive(active);
             app.Hud.ZoomOutButton.Rect.gameObject.SetActive(active);
@@ -60,7 +59,7 @@ namespace BoomChain.Tests
         private static bool IsOnHudButton(BoomApp app, int cell)
         {
             Vector2 p = CellToScreen(app, cell);
-            return app.Hud.HintButton.Contains(p) || app.Hud.RestartButton.Contains(p) || app.Hud.SkipButton.Contains(p) ||
+            return app.Hud.HintButton.Contains(p) || app.Hud.RestartButton.Contains(p) ||
                    app.Hud.PauseButton.Contains(p) || app.Hud.ZoomInButton.Contains(p) || app.Hud.ZoomOutButton.Contains(p);
         }
 
@@ -717,7 +716,7 @@ namespace BoomChain.Tests
         }
 
         [UnityTest]
-        public IEnumerator RestartAndSkipButtons_Work()
+        public IEnumerator RestartButton_Works_AndThereIsNoSkipExploit()
         {
             yield return Setup(1, Seed);
             ulong seedBefore = _app.RunSeed;
@@ -726,25 +725,19 @@ namespace BoomChain.Tests
             yield return PressCell(_app, cell);
             yield return WaitTapSettled(_app);
             Assert.AreEqual(1, _app.Session.TapsUsed);
+            Assert.IsNull(FindText(_app, "SkipButtonText"), "the old free-skip button must not exist in the HUD");
             SetHudButtons(_app, true);
-
-            _app.PressAt(ButtonCenterToScreen(_app.Hud.SkipButton));
-            yield return null;
-            yield return null;
-            Assert.AreEqual(2, _app.RoundNumber, "SKIP moves to the next round");
-            Assert.AreEqual(0, _app.Session.TapsUsed);
-            Assert.AreEqual(seedBefore, _app.RunSeed, "SKIP stays in the same run");
-            Assert.AreEqual(0, _app.PendingScore);
-            Assert.IsNotNull(_app.Board);
 
             _app.PressAt(ButtonCenterToScreen(_app.Hud.RestartButton)); // NEW RUN
             yield return null;
             yield return null;
-            Assert.AreEqual(1, _app.RoundNumber, "NEW RUN starts again at round 1");
+            Assert.AreEqual(1, _app.RoundNumber, "NEW RUN restarts at round 1");
             Assert.AreEqual(0, _app.Session.TapsUsed);
             Assert.AreEqual(0, _app.Score);
             Assert.IsFalse(_app.Session.IsOver);
             Assert.IsNotNull(_app.Board);
+            Assert.AreNotEqual(seedBefore, _app.RunSeed, "a fresh run gets a new random seed");
+            Assert.AreEqual("NEW RUN", _app.Hud.RestartButton.Label.text);
         }
 
         [UnityTest]
@@ -1222,12 +1215,11 @@ namespace BoomChain.Tests
             Assert.IsTrue(_app.Hud.TutorialSkipButton.Rect.gameObject.activeInHierarchy);
             Assert.AreEqual(2, _app.Session.RemainingAt(target));
 
-            // The regular HUD helpers (hint, skip, zoom) are ignored during the tutorial.
+            // The regular HUD helpers (hint, zoom) are ignored during the tutorial.
             _app.PressAt(ButtonCenterToScreen(_app.Hud.HintButton));
-            _app.PressAt(ButtonCenterToScreen(_app.Hud.SkipButton));
             _app.PressAt(ButtonCenterToScreen(_app.Hud.ZoomInButton));
             yield return null;
-            Assert.AreEqual(1, _app.RoundNumber, "SKIP is ignored during the tutorial");
+            Assert.AreEqual(1, _app.RoundNumber, "the round does not advance during the tutorial");
             Assert.AreEqual(0, _app.Session.TapsUsed);
             Assert.AreEqual(1f, _app.Zoom, 0.001f);
             Assert.AreEqual(string.Empty, FindText(_app, "HintText").text);
@@ -1485,13 +1477,19 @@ namespace BoomChain.Tests
             Assert.LessOrEqual(_app.Hud.OverlayButton.Label.preferredWidth, 600f, "rescue primary label overflows");
             Assert.LessOrEqual(_app.Hud.OverlaySecondaryButton.Label.preferredWidth, 600f);
 
-            _app.Hud.ShowGameOver(1234560, 1234560, true, 24, 23, 46);
+            _app.Hud.ShowGameOver(1234560, 1234560, true, 24, 23, 46, null, 0, null, ChainRank.Line(1234560), ChainRank.Progress(1234560));
             yield return null;
             CheckFits(FindText(_app, "PanelLine1"), 800f, "big final score");
             CheckFits(FindText(_app, "PanelLine2"), 800f, "best line");
             CheckFits(FindText(_app, "PanelScore"), 800f, "game over stats line");
+            CheckFits(FindText(_app, "PanelRank"), 880f, "game over rank line");
             CheckFits(_app.Hud.OverlayButton.Label, 600f, "PLAY AGAIN label");
             CheckFits(_app.Hud.OverlaySecondaryButton.Label, 600f, "game over MAIN MENU label");
+            _app.Hud.ShowGameOver(1234560, 1234560, true, 24, 23, 46, null, 0, null, ChainRank.Line(65000), ChainRank.Progress(65000));
+            yield return null;
+            CheckFits(FindText(_app, "PanelRank"), 880f, "top rank line");
+            _app.Hud.ShowGameOver(1234560, 1234560, true, 24, 23, 46);
+            yield return null;
 
             // Game over with REPLAY + SHARE + MAIN MENU, and the Daily variants.
             _app.Hud.ShowGameOver(1234560, 1234560, true, 24, 23, 46, null, 46);
@@ -1506,6 +1504,42 @@ namespace BoomChain.Tests
             _app.Hud.ShowGameOver(1234560, 1234560, true, 24, 23, 46, "DAILY DONE", 0, "PLAY ENDLESS");
             yield return null;
             CheckFits(_app.Hud.OverlayButton.Label, 600f, "PLAY ENDLESS label");
+
+            // Puzzle result panel: solved (with share / next puzzle / last puzzle) and failed.
+            _app.Hud.ShowPuzzleResult(11, true, 3, 3, true, 58, 58, 72, 86, 36, 36, false);
+            yield return null;
+            Assert.IsTrue(_app.Hud.PuzzleResultSolved);
+            Assert.AreEqual(3, _app.Hud.PuzzleResultEarnedStars);
+            CheckFits(FindText(_app, "PanelTitle"), 800f, "puzzle cleared title");
+            CheckFits(FindText(_app, "PanelLine1"), 800f, "puzzle taps line");
+            CheckFits(FindText(_app, "PanelLine2"), 840f, "puzzle thresholds line");
+            CheckFits(FindText(_app, "PanelScore"), 840f, "puzzle best line");
+            CheckFits(FindText(_app, "PanelRank"), 880f, "puzzle total stars line");
+            CheckFits(_app.Hud.OverlayButton.Label, 600f, "BACK TO PUZZLES label");
+            CheckFits(_app.Hud.OverlayShareButton.Label, 180f, "puzzle SHARE label");
+            CheckFits(_app.Hud.OverlaySecondaryButton.Label, 320f, "puzzle MAIN MENU label");
+            Assert.AreEqual("BACK TO PUZZLES", _app.Hud.OverlayButton.Label.text);
+            Assert.AreEqual("MAIN MENU", _app.Hud.OverlaySecondaryButton.Label.text);
+            _app.Hud.ShowPuzzleResult(11, true, 2, 3, false, 123, 58, 72, 86, 35, 36, true);
+            yield return null;
+            CheckFits(FindText(_app, "PanelLine1"), 800f, "puzzle taps line (long)");
+            CheckFits(_app.Hud.OverlayButton.Label, 600f, "NEXT PUZZLE label");
+            Assert.AreEqual("NEXT PUZZLE", _app.Hud.OverlayButton.Label.text);
+            Assert.AreEqual("PUZZLES", _app.Hud.OverlaySecondaryButton.Label.text);
+            _app.Hud.ShowPuzzleResult(5, false, 0, 2, false, 86, 58, 72, 86, 20, 36, false);
+            yield return null;
+            Assert.IsFalse(_app.Hud.PuzzleResultSolved);
+            Assert.AreEqual(0, _app.Hud.PuzzleResultEarnedStars);
+            Assert.AreEqual("OUT OF TAPS", FindText(_app, "PanelTitle").text);
+            CheckFits(FindText(_app, "PanelLine1"), 800f, "puzzle fail taps line");
+            CheckFits(FindText(_app, "PanelLine2"), 840f, "puzzle fail thresholds line");
+            CheckFits(FindText(_app, "PanelScore"), 840f, "puzzle fail best line");
+            CheckFits(_app.Hud.OverlayButton.Label, 600f, "RETRY PUZZLE label");
+            CheckFits(_app.Hud.OverlaySecondaryButton.Label, 600f, "puzzle fail PUZZLES label");
+            Assert.AreEqual("RETRY PUZZLE", _app.Hud.OverlayButton.Label.text);
+            Assert.AreEqual("PUZZLES", _app.Hud.OverlaySecondaryButton.Label.text);
+            _app.Hud.HideOverlay();
+            yield return null;
 
             // Pause panel with the longest plausible numbers.
             _app.Hud.ShowPause(24, 1234560, 9, 1234560, 3, true);
@@ -1576,13 +1610,25 @@ namespace BoomChain.Tests
             CheckFits(FindText(_app, "MenuBestScoreValue"), 270f, "menu best score value");
             CheckFits(FindText(_app, "MenuFooter"), 900f, "menu footer");
             CheckFits(FindText(_app, "MenuTipLine"), 900f, "menu tip line");
-            CheckFits(_app.Menu.DailyButton.Label, 560f, "DAILY CHALLENGE label");
-            _app.Menu.SetDaily("DONE  •  BEST 12,345,678  •  NEXT IN 23:59:59");
-            CheckFits(FindText(_app, "DailyInfoText"), 570f, "worst-case daily info (done)");
-            _app.Menu.SetDaily("3 TRIES LEFT  •  BEST 12,345,678  •  STREAK 14");
-            CheckFits(FindText(_app, "DailyInfoText"), 570f, "worst-case daily info (tries)");
-            _app.Menu.SetDaily("1 TRY LEFT  •  BEST 12,345,678  •  STREAK 14");
-            CheckFits(FindText(_app, "DailyInfoText"), 570f, "worst-case daily info (last try)");
+            _app.Menu.SetRank(ChainRank.MenuTitle(1234560), ChainRank.Progress(1234560), ChainRank.MenuDetail(1234560));
+            CheckFits(FindText(_app, "MenuRankName"), 640f, "menu rank name");
+            CheckFits(FindText(_app, "MenuRankNext"), 640f, "menu rank detail");
+            _app.Menu.SetRank(ChainRank.MenuTitle(65000), 1f, ChainRank.MenuDetail(65000));
+            CheckFits(FindText(_app, "MenuRankNext"), 640f, "menu rank detail (top)");
+            _app.Menu.SetRank(ChainRank.MenuTitle(0), 0f, ChainRank.MenuDetail(0));
+            CheckFits(_app.Menu.DailyButton.Label, 398f, "DAILY CHALLENGE label");
+            CheckFits(_app.Menu.PuzzlesButton.Label, 398f, "PUZZLES label");
+            _app.Menu.SetDaily("DONE  •  NEXT IN 23:59:59", "BEST 12,345,678  •  STREAK 14");
+            CheckFits(FindText(_app, "DailyInfoText"), 412f, "worst-case daily info line 1 (done)");
+            CheckFits(FindText(_app, "DailyInfoText2"), 412f, "worst-case daily info line 2 (done)");
+            _app.Menu.SetDaily("3 TRIES LEFT  •  STREAK 14", "BEST 12,345,678");
+            CheckFits(FindText(_app, "DailyInfoText"), 412f, "worst-case daily info line 1 (tries)");
+            CheckFits(FindText(_app, "DailyInfoText2"), 412f, "worst-case daily info line 2 (tries)");
+            _app.Menu.SetDaily("1 TRY LEFT  •  STREAK 14", "BEST 12,345,678");
+            CheckFits(FindText(_app, "DailyInfoText"), 412f, "worst-case daily info line 1 (last try)");
+            _app.Menu.SetPuzzlesInfo("36 / 36 STARS", "NEXT: PUZZLE 12");
+            CheckFits(FindText(_app, "PuzzleInfoText"), 412f, "puzzle info line 1");
+            CheckFits(FindText(_app, "PuzzleInfoText2"), 412f, "puzzle info line 2");
             CheckFits(_app.Menu.ProfileButton.Label, 610f, "PROFILE label");
             CheckFits(FindText(_app, "HowToTitle"), 900f, "how-to title");
             for (int i = 1; i <= 5; i++)
@@ -1620,14 +1666,15 @@ namespace BoomChain.Tests
             _app.Menu.SetProfile(
                 new[] { "12,345,678", "999", "999", "99999", "99999", "14", "12,345,678", "18/18" },
                 new[] { 1234560, 999999, 1, 500, 42, 7, 3, 0, 0, 0 }, ulong.MaxValue, 0, ulong.MaxValue,
-                "LOCKED  •  Reach a 14-day Daily streak");
+                "LOCKED  •  Reach a 14-day Daily streak", ChainRank.Line(1234560));
             yield return null;
             CheckFits(FindText(_app, "ProfileTitle"), 800f, "profile title");
             for (int i = 0; i < 8; i++) CheckFits(FindText(_app, "ProfileStatValue" + i), 206f, "profile stat value " + i);
             CheckFits(FindText(_app, "ProfileAchHeader"), 900f, "profile achievements header");
             CheckFits(FindText(_app, "ProfileThemeNote"), 930f, "profile theme note");
+            CheckFits(FindText(_app, "ProfileRank"), 960f, "profile rank line");
             CheckFits(FindText(_app, "ProfileRecentCaption"), 900f, "profile recent caption");
-            CheckFits(FindText(_app, "ProfileFoot"), 880f, "profile footer");
+            CheckFits(FindText(_app, "ProfileFoot"), 960f, "profile footer");
             CheckFits(_app.Menu.ProfileCloseButton.Label, 400f, "profile BACK label");
             for (int i = 0; i < BoomAchievements.Count; i++)
             {
@@ -1636,10 +1683,38 @@ namespace BoomChain.Tests
             }
             _app.Menu.SetProfile(
                 new[] { "12,345,678", "999", "999", "99999", "99999", "14", "12,345,678", "18/18" },
-                new int[0], 0UL, 0, 1UL, "MIDNIGHT equipped  •  tap an unlocked theme to switch");
+                new int[0], 0UL, 0, 1UL, "MIDNIGHT equipped  •  tap an unlocked theme to switch", ChainRank.Line(65000));
+            yield return null;
+            CheckFits(FindText(_app, "ProfileRank"), 960f, "profile rank line (top)");
             for (int i = 0; i < BoomThemes.Count; i++) CheckFits(_app.Menu.ThemeButton(i).Label, 142f, "theme chip " + BoomThemes.All[i].Name);
             CheckFits(FindText(_app, "ProfileThemeNote"), 930f, "profile theme note (equipped)");
             _app.PressAt(ButtonCenterToScreen(_app.Menu.ProfileCloseButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+
+            // ---- PUZZLES page: 12 star chips, total stars, note, BACK
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzlesButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            Assert.AreEqual(BoomMenu.MenuPage.Puzzles, _app.Menu.Page);
+            _app.Menu.SetPuzzleNote("LOCKED  •  Clear Puzzle 11 to unlock Puzzle 12");
+            CheckFits(FindText(_app, "PuzzlesTitle"), 800f, "puzzles title");
+            CheckFits(FindText(_app, "PuzzlesSub"), 1000f, "puzzles subtitle");
+            CheckFits(FindText(_app, "PuzzleNote"), 960f, "puzzles note");
+            CheckFits(FindText(_app, "PuzzlesFoot"), 1000f, "puzzles foot");
+            CheckFits(_app.Menu.PuzzlesCloseButton.Label, 400f, "puzzles BACK label");
+            int[] allStars = new int[PuzzleMode.Count];
+            for (int i = 0; i < allStars.Length; i++) allStars[i] = 3;
+            _app.Menu.SetPuzzles(allStars, 36);
+            yield return null;
+            CheckFits(FindText(_app, "PuzzleSummary"), 900f, "puzzles summary");
+            for (int i = 0; i < PuzzleMode.Count; i++)
+            {
+                CheckFits(_app.Menu.PuzzleButton(i).Label, 270f, "puzzle chip number " + i);
+                CheckFits(FindText(_app, "PuzzleChipInfo" + i), 270f, "puzzle chip info " + i);
+            }
+            _app.Menu.SetPuzzles(new int[PuzzleMode.Count], 0);
+            yield return null;
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzlesCloseButton));
             yield return null;
             Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
         }
@@ -2034,6 +2109,303 @@ namespace BoomChain.Tests
             yield return WaitForRound(_app, 3);
             Assert.AreEqual(2, _app.Streak);
             Assert.IsFalse(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"tip\"") && e.Contains("\"kind\":\"streak\"")), "the streak tip fires only once");
+        }
+
+        // ------------------------------------------------------------------ alpha 0.10: Chain Rank + Puzzle mode
+
+        [UnityTest]
+        public IEnumerator ChainRank_ShowsOnMenu_Profile_GameOver_AndRanksUpLive()
+        {
+            yield return EnsureApp();
+            SetHudButtons(_app, true);
+            _app.ResetBestForTests();
+            _app.Telemetry.ClearMemory();
+            _app.ShowMainMenu();
+            yield return null;
+
+            // Fresh profile: ROOKIE with 400 points to SPARK.
+            Assert.AreEqual("CHAIN RANK  •  ROOKIE", _app.Menu.RankTitleText);
+            Assert.AreEqual("0 / 400  •  NEXT: SPARK", _app.Menu.RankDetailText);
+            Assert.AreEqual(0, _app.RankIndex);
+
+            // Top rank wording via the seam.
+            _app.SetBestForTests(65000);
+            Assert.AreEqual("CHAIN RANK  •  CHAIN LEGEND", _app.Menu.RankTitleText);
+            StringAssert.Contains("TOP RANK REACHED", _app.Menu.RankDetailText);
+            StringAssert.Contains("BEST 65,000", _app.Menu.RankDetailText);
+
+            // Near the SPARK threshold: clearing round 1 with hints crosses it live.
+            _app.SetBestForTests(390);
+            Assert.AreEqual("CHAIN RANK  •  ROOKIE", _app.Menu.RankTitleText);
+            _app.Telemetry.ClearMemory();
+            _app.NewRun(Seed, 1);
+            yield return null;
+            yield return null;
+            SetHudButtons(_app, false);
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitForRound(_app, 2);
+            Assert.Greater(_app.Best, 400, "round 1 clear pushes the best over the SPARK threshold");
+            Assert.AreEqual(1, _app.RankIndex, "the first threshold reached is SPARK");
+            Assert.AreEqual("SPARK", ChainRank.NameFor(_app.Best));
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"rank_up\"") && e.Contains("\"rank\":\"SPARK\"") && e.Contains("\"index\":1")),
+                "rank_up logged with the new rank");
+
+            bool sawToast = false;
+            for (int i = 0; i < 90 && !sawToast; i++)
+            {
+                Text title = FindText(_app, "ToastTitle");
+                Text body = FindText(_app, "ToastText");
+                if (title != null && title.text.Contains("RANK UP") && title.text.Contains("SPARK"))
+                {
+                    sawToast = true;
+                    StringAssert.Contains("Next: CHAINER at 1,200", body.text);
+                }
+                else yield return null;
+            }
+            Assert.IsTrue(sawToast, "RANK UP toast appears on the clearing tap");
+
+            // Game over: the rank strip shows the current rank and the next target.
+            yield return FailBoardAndWaitGameOver(_app, true);
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, _app.OverlayKind);
+            string rankLine = FindText(_app, "PanelRank").text;
+            Assert.AreEqual(ChainRank.Line(_app.Best), rankLine);
+            StringAssert.Contains("CHAIN RANK", rankLine);
+            StringAssert.Contains("SPARK", rankLine);
+            StringAssert.Contains("NEXT: CHAINER AT 1,200", rankLine);
+            Assert.AreEqual("PLAY AGAIN", _app.Hud.OverlayButton.Label.text);
+
+            // Back on the menu and PROFILE the rank follows the saved best.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton)); // MAIN MENU
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.AreEqual("CHAIN RANK  •  SPARK", _app.Menu.RankTitleText);
+            StringAssert.Contains("NEXT: CHAINER", _app.Menu.RankDetailText);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ProfileButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            Assert.AreEqual(BoomMenu.MenuPage.Profile, _app.Menu.Page);
+            Assert.AreEqual(ChainRank.Line(_app.Best), _app.Menu.ProfileRankText);
+            StringAssert.Contains("SPARK", _app.Menu.ProfileRankText);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ProfileCloseButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+        }
+
+        [UnityTest]
+        public IEnumerator Puzzles_Page_Play_Clear_Unlock_Share_Fail_Retry_And_Reset()
+        {
+            yield return EnsureApp();
+            SetHudButtons(_app, true);
+            _app.ResetBestForTests();
+            _app.Telemetry.ClearMemory();
+            _app.ShowMainMenu();
+            yield return null;
+
+            // Main menu PUZZLES card.
+            Assert.AreEqual(0, _app.PuzzleTotalStars);
+            Assert.AreEqual("0 / 36 STARS", _app.Menu.PuzzleInfoText);
+            Assert.AreEqual("NEXT: PUZZLE 1", _app.Menu.PuzzleInfoText2);
+            Assert.IsTrue(_app.Menu.PuzzlesButton.Rect.gameObject.activeInHierarchy);
+
+            // Open the PUZZLES page: puzzle 1 is playable, the rest locked.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzlesButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            Assert.AreEqual(BoomMenu.MenuPage.Puzzles, _app.Menu.Page);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"puzzles_open\"")), "puzzles_open logged");
+            Assert.AreEqual("TOTAL STARS  0 / 36", _app.Menu.PuzzleSummaryText);
+            Assert.IsNotNull(_app.Menu.PuzzleButton(0));
+            Assert.AreEqual("PLAY", FindText(_app, "PuzzleChipInfo0").text);
+            Assert.AreEqual("LOCKED", FindText(_app, "PuzzleChipInfo1").text);
+            Assert.AreEqual("LOCKED", FindText(_app, "PuzzleChipInfo11").text);
+
+            // Locked chip: explains the requirement, stays on the page, logs it.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzleButton(1)));
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen, "a locked puzzle never starts a run");
+            Assert.AreEqual(BoomMenu.MenuPage.Puzzles, _app.Menu.Page);
+            StringAssert.Contains("LOCKED", _app.Menu.PuzzleNoteText);
+            StringAssert.Contains("Clear Puzzle 1", _app.Menu.PuzzleNoteText);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"puzzle_locked\"") && e.Contains("\"index\":1")));
+
+            // BACK returns to the main menu; reopen and play puzzle 1.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzlesCloseButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzlesButton));
+            yield return null;
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzleButton(0)));
+            yield return null;
+            yield return null;
+
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsTrue(_app.PuzzleModeOn);
+            Assert.IsFalse(_app.DailyMode);
+            Assert.IsFalse(_app.TutorialActive);
+            Assert.AreEqual(0, _app.PuzzleIndex);
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual("PUZZLE 1", FindText(_app, "Level").text);
+            StringAssert.Contains("3 STARS IN", FindText(_app, "SpecialRule").text);
+            StringAssert.Contains("2 STARS IN", FindText(_app, "SpecialRule").text);
+            Assert.AreEqual("RETRY", _app.Hud.RestartButton.Label.text);
+            BoomLevel p0 = PuzzleMode.Generate(0);
+            Assert.AreEqual(p0.CellCount, _app.Level.CellCount);
+            Assert.AreEqual(p0.TapBudget, _app.Level.TapBudget);
+            Assert.AreEqual(p0.PlannedTaps, _app.Level.PlannedTaps);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"puzzle_open\"") && e.Contains("\"index\":0")), "puzzle_open logged");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"puzzle_start\"") && e.Contains("\"index\":0") && e.Contains("\"planned\":" + p0.PlannedTaps)), "puzzle_start has the par");
+
+            // Pause panel uses the puzzle wording and offers RETRY.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            Assert.AreEqual("Puzzle 1   •   Score 0", FindText(_app, "PanelLine1").text);
+            StringAssert.Contains("Puzzle 1", FindText(_app, "PanelScore").text);
+            StringAssert.Contains("leaving abandons the try", FindText(_app, "PanelScore").text);
+            Assert.AreEqual("RETRY", _app.Hud.OverlayTertiaryButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton)); // RESUME
+            yield return null;
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.IsTrue(_app.Paused == false);
+
+            // Solve puzzle 1 with hints: par -> 3 stars.
+            SetHudButtons(_app, false);
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitOverlay(_app, 8f);
+            Assert.AreEqual(BoomHud.OverlayKind.Puzzle, _app.OverlayKind);
+            Assert.IsTrue(_app.Hud.PuzzleResultSolved);
+            Assert.AreEqual(3, _app.Hud.PuzzleResultEarnedStars);
+            Assert.AreEqual(3, _app.PuzzleStarsFor(0));
+            Assert.AreEqual(3, _app.PuzzleTotalStars);
+            Assert.AreEqual(p0.PlannedTaps, _app.Session.TapsUsed);
+            Assert.AreEqual("PUZZLE 1 CLEARED", FindText(_app, "PanelTitle").text);
+            Assert.AreEqual("CLEARED IN " + p0.PlannedTaps + " TAPS", FindText(_app, "PanelLine1").text);
+            StringAssert.Contains("PAR " + p0.PlannedTaps, FindText(_app, "PanelLine2").text);
+            StringAssert.Contains("NEW BEST STARS", FindText(_app, "PanelScore").text);
+            Assert.AreEqual("TOTAL STARS  3 / 36", FindText(_app, "PanelRank").text);
+            Assert.AreEqual(0, _app.Best, "puzzles never touch the lifetime best score / rank");
+            Assert.AreEqual(0, _app.BestLevel, "puzzles never touch the best level");
+            Assert.AreEqual(0, _app.GamesPlayed, "puzzle runs do not count as endless runs");
+            Assert.AreEqual("NEXT PUZZLE", _app.Hud.OverlayButton.Label.text);
+            Assert.AreEqual("PUZZLES", _app.Hud.OverlaySecondaryButton.Label.text);
+            Assert.IsTrue(_app.Hud.OverlayShareButton.Rect.gameObject.activeInHierarchy);
+            Assert.AreEqual(3, CountFilledStars(HudStars(_app)), "three filled stars in the result panel");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"puzzle_solved\"") && e.Contains("\"stars\":3") && e.Contains("\"taps\":" + p0.PlannedTaps)), "puzzle_solved logged");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"puzzle_end\"") && e.Contains("\"solved\":true") && e.Contains("\"stars\":3") && e.Contains("\"total_stars\":3")), "puzzle_end logged");
+            Assert.IsFalse(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"run_end\"")), "puzzles never log an endless run_end");
+            Assert.IsFalse(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"board_clear\"")), "puzzle clears do not pollute endless board_clear stats");
+
+            // SHARE sends the puzzle text.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayShareButton));
+            yield return null;
+            Assert.IsNotNull(_app.LastShareText);
+            StringAssert.Contains("Chainoku Puzzle 1/12", _app.LastShareText);
+            StringAssert.Contains("3 taps used (par " + p0.PlannedTaps + ")", _app.LastShareText);
+            StringAssert.Contains("3/36 stars", _app.LastShareText);
+            StringAssert.Contains("Can you beat it?", _app.LastShareText);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"share\"") && e.Contains("\"puzzle\":true") && e.Contains("\"stars\":3")), "puzzle share logged");
+
+            // NEXT PUZZLE starts puzzle 2.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsTrue(_app.PuzzleModeOn);
+            Assert.AreEqual(1, _app.PuzzleIndex);
+            Assert.AreEqual(2, _app.RoundNumber);
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.AreEqual("PUZZLE 2", FindText(_app, "Level").text);
+            BoomLevel p1 = PuzzleMode.Generate(1);
+            Assert.AreEqual(p1.CellCount, _app.Level.CellCount);
+            Assert.AreEqual(p1.TapBudget, _app.Level.TapBudget);
+
+            // Fail puzzle 2 on purpose (waste every tap) -> OUT OF TAPS panel, no rescue, 0 stars.
+            SetHudButtons(_app, false);
+            List<int> waste = WasteSequence(_app.Level, _app.Level.TapBudget);
+            Assert.AreEqual(_app.Level.TapBudget, waste.Count);
+            foreach (int c in waste) yield return PressCell(_app, c);
+            yield return WaitOverlay(_app, 6f);
+            Assert.AreEqual(BoomHud.OverlayKind.Puzzle, _app.OverlayKind);
+            Assert.IsFalse(_app.Hud.PuzzleResultSolved);
+            Assert.AreEqual(0, _app.Hud.PuzzleResultEarnedStars);
+            Assert.AreEqual("OUT OF TAPS", FindText(_app, "PanelTitle").text);
+            Assert.AreEqual("RETRY PUZZLE", _app.Hud.OverlayButton.Label.text);
+            Assert.AreEqual("PUZZLES", _app.Hud.OverlaySecondaryButton.Label.text);
+            Assert.IsFalse(_app.Hud.OverlayShareButton.Rect.gameObject.activeInHierarchy, "no share for a failed puzzle");
+            Assert.AreEqual(0, _app.PuzzleStarsFor(1));
+            Assert.AreEqual(3, _app.PuzzleTotalStars, "a failed puzzle never removes stars");
+            Assert.AreEqual(0, _app.Hud.PuzzleResultEarnedStars);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"puzzle_fail\"") && e.Contains("\"index\":1")), "puzzle_fail logged");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"puzzle_end\"") && e.Contains("\"solved\":false") && e.Contains("\"number\":2")), "failed puzzle_end logged");
+
+            // RETRY PUZZLE restarts the same board fresh.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.PuzzleModeOn);
+            Assert.AreEqual(1, _app.PuzzleIndex);
+            Assert.AreEqual(2, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+            Assert.IsFalse(_app.OverlayVisible);
+
+            // Solve puzzle 2 -> 3 more stars, 2 now mastered and puzzle 3 unlocked.
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitOverlay(_app, 8f);
+            Assert.IsTrue(_app.Hud.PuzzleResultSolved);
+            Assert.AreEqual(3, _app.Hud.PuzzleResultEarnedStars);
+            Assert.AreEqual(3, _app.PuzzleStarsFor(1));
+            Assert.AreEqual(6, _app.PuzzleTotalStars);
+            Assert.AreEqual(p1.PlannedTaps, _app.Session.TapsUsed);
+            Assert.AreEqual("NEXT PUZZLE", _app.Hud.OverlayButton.Label.text);
+            Assert.AreEqual("PUZZLES", _app.Hud.OverlaySecondaryButton.Label.text);
+
+            // PUZZLES on the result panel opens the puzzle page with updated chips and totals.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.AreEqual(BoomMenu.MenuPage.Puzzles, _app.Menu.Page);
+            Assert.AreEqual("TOTAL STARS  6 / 36", _app.Menu.PuzzleSummaryText);
+            Assert.AreEqual("MASTERED", FindText(_app, "PuzzleChipInfo0").text);
+            Assert.AreEqual("MASTERED", FindText(_app, "PuzzleChipInfo1").text);
+            Assert.AreEqual("PLAY", FindText(_app, "PuzzleChipInfo2").text);
+            Assert.AreEqual("LOCKED", FindText(_app, "PuzzleChipInfo3").text);
+            Assert.AreEqual("6 / 36 STARS", _app.Menu.PuzzleInfoText);
+            Assert.AreEqual("NEXT: PUZZLE 3", _app.Menu.PuzzleInfoText2);
+            Assert.AreEqual(BoomPalette.Gold, _app.Menu.PuzzleChipStar(0, 2).color);
+            Assert.AreEqual(BoomPalette.Gold, _app.Menu.PuzzleChipStar(1, 0).color);
+
+            // BACK -> main menu, then RESET PROGRESS clears stars and rank too.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzlesCloseButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.SettingsButton));
+            yield return null;
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ResetButton));
+            yield return null;
+            Assert.AreEqual(6, _app.PuzzleTotalStars, "the first RESET press only asks for confirmation");
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ResetButton));
+            yield return null;
+            Assert.AreEqual(0, _app.PuzzleTotalStars, "RESET PROGRESS clears puzzle stars");
+            Assert.AreEqual("0 / 36 STARS", _app.Menu.PuzzleInfoText);
+            Assert.AreEqual("CHAIN RANK  •  ROOKIE", _app.Menu.RankTitleText);
+        }
+
+        /// <summary>Collects the three puzzle result star images from the HUD (null when missing).</summary>
+        private static Image[] HudStars(BoomApp app)
+        {
+            Image[] stars = new Image[3];
+            for (int i = 0; i < 3; i++) stars[i] = app.Hud.PuzzleStar(i);
+            return stars;
+        }
+
+        /// <summary>Counts stars among the three result icons that are drawn in the earned gold colour.</summary>
+        private static int CountFilledStars(Image[] stars)
+        {
+            int n = 0;
+            for (int i = 0; i < stars.Length; i++)
+            {
+                Assert.IsNotNull(stars[i], "puzzle result star " + i + " missing");
+                if (stars[i].color == BoomPalette.Gold) n++;
+            }
+            return n;
         }
     }
 }

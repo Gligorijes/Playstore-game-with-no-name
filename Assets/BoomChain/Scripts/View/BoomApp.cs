@@ -51,7 +51,7 @@ namespace BoomChain.View
         public const int MaxStandardRescues = 2; // per run, each costs one rewarded ad
         public const int MaxRescuesPerRun = 3;   // 2 standard + 1 bonus rescue
         public const float MaxZoom = 2.4f;
-        public const string Version = "0.9.0-alpha";
+        public const string Version = "0.10.0-alpha";
         private const float DragThresholdPx = 14f;
 
         private const string PrefBest = "Chainoku.Best";
@@ -77,6 +77,7 @@ namespace BoomChain.View
         private const string PrefDailyLastCounted = "Chainoku.Daily.LastCounted";
         private const string PrefRecent = "Chainoku.RecentRuns";
         private const string PrefReduceFx = "Chainoku.ReduceFx";
+        private const string PrefPuzzleStars = "Chainoku.Puzzle.Stars";
         private const string PrefTipBomb = "Chainoku.Tip.Bomb";
         private const string PrefTipStone = "Chainoku.Tip.Stone";
         private const string PrefTipStreak = "Chainoku.Tip.Streak";
@@ -87,7 +88,7 @@ namespace BoomChain.View
             PrefBest, PrefBestLevel, PrefGames, PrefSound, PrefTutorialDone, PrefVibration, PrefTheme, PrefAchievements,
             PrefBoards, PrefBestChain, PrefBestStreak, PrefCleanBoards, PrefBestLevelNoRescue, PrefDailyFinished,
             PrefDailyBestStreak, PrefDailyBestAllTime, PrefDailyDate, PrefDailyUsed, PrefDailyBest, PrefDailyStreak,
-            PrefDailyLastCounted, PrefRecent, PrefTipBomb, PrefTipStone, PrefTipStreak, PrefReduceFx
+            PrefDailyLastCounted, PrefRecent, PrefTipBomb, PrefTipStone, PrefTipStreak, PrefReduceFx, PrefPuzzleStars
         };
 
         private static bool SaveEnabled { get { return !Application.isBatchMode; } }
@@ -159,6 +160,20 @@ namespace BoomChain.View
         private int _testTodayKey;       // test seam: 0 = real local date
         private int _lastDailyInfoSecond = -1;
 
+        // puzzle mode (fixed star-rated boards, one board per run, no rescues, best stars saved)
+        private bool _puzzleMode;
+        private int _puzzleIndex = -1;
+        private readonly int[] _puzzleStars = new int[PuzzleMode.Count];
+        private bool _puzzleSolvedRef;    // last result shown on the puzzle overlay
+        private int _puzzleEarnedStars;
+        private int _puzzleBestStars;
+        private bool _puzzleNewBestStars;
+        private int _puzzleTapsUsed;
+        private int _puzzlePar;
+        private int _puzzleTwoStar;
+        private int _puzzleBudget;
+        private bool _puzzleEndLogged;
+
         // one-time onboarding tips
         private bool _tipBombSeen;
         private bool _tipStoneSeen;
@@ -203,6 +218,8 @@ namespace BoomChain.View
         private string _gameOverTitle;
         private string _gameOverPrimaryLabel;
         private int _gameOverReplayChain;
+        private string _gameOverRankLine;
+        private float _gameOverRankProgress;
 
         // run stats (shown on the game-over panel and in the playtest log)
         private int _runBoardsCleared;
@@ -258,7 +275,7 @@ namespace BoomChain.View
         public int PendingScore { get { return _pending; } }
         public int Score { get { return _score + _pending; } }
         public int Streak { get { return _streak; } }
-        public int Best { get { return Mathf.Max(_best, _score + _pending); } }
+        public int Best { get { return _puzzleMode ? _best : Mathf.Max(_best, _score + _pending); } }
         public int BestLevel { get { return _bestLevel; } }
         public int GamesPlayed { get { return _games; } }
         public bool SoundOn { get { return _soundOn; } }
@@ -294,8 +311,14 @@ namespace BoomChain.View
         public float Zoom { get { return _zoom; } }
         public Vector2 Pan { get { return _pan; } }
 
-        // alpha 0.7 seams: daily, meta progression, share, replay, music
+        // alpha 0.7 seams: daily, meta progression, share, replay, music; alpha 0.10: ranks + puzzles
         public bool DailyMode { get { return _dailyMode; } }
+        public bool PuzzleModeOn { get { return _puzzleMode; } }
+        public int PuzzleIndex { get { return _puzzleIndex; } }
+        public int PuzzleTotalStars { get { return PuzzleMode.TotalStars(_puzzleStars); } }
+        public int PuzzleStarsFor(int index) { return index >= 0 && index < PuzzleMode.Count ? _puzzleStars[index] : 0; }
+        public bool PuzzleSolvedResult { get { return _puzzleSolvedRef; } }
+        public int RankIndex { get { return ChainRank.IndexFor(_best); } }
         public int DailyAttemptsLeft { get { return Mathf.Max(0, DailyChallenge.MaxAttempts - _dailyUsed); } }
         public int DailyUsed { get { return _dailyUsed; } }
         public int DailyBest { get { return _dailyBest; } }
@@ -351,7 +374,8 @@ namespace BoomChain.View
             _telemetry.Event("app_open", BoomTelemetry.Kv("version", Version, "best", _best, "best_level", _bestLevel, "runs", _games,
                 "tutorial_done", _tutorialDone, "sound", _soundOn, "vibration", _vibrationOn, "lite", _reduceFx,
                 "theme", BoomThemes.All[Mathf.Clamp(_theme, 0, BoomThemes.Count - 1)].Name,
-                "achievements", AchievementsCount, "daily_streak", DailyStreakAlive, "dev", _devLaunch));
+                "achievements", AchievementsCount, "daily_streak", DailyStreakAlive, "rank", ChainRank.NameFor(_best),
+                "puzzle_stars", PuzzleTotalStars, "dev", _devLaunch));
 
             if (_devLaunch)
             {
@@ -634,6 +658,10 @@ namespace BoomChain.View
             _runRescuesOffered = 0;
             _runEndCause = null;
             _dailyMode = false;
+            _puzzleMode = false;
+            _puzzleIndex = -1;
+            _puzzleSolvedRef = false;
+            _puzzleEndLogged = true;
             DestroyBoard();
             ResetView();
             _screen = AppScreen.Menu;
@@ -661,8 +689,17 @@ namespace BoomChain.View
             NewRun(DailyChallenge.SeedFor(_dailyDateKey), 1, false, true);
         }
 
+        /// <summary>Starts puzzle `index` (0-based) when it is unlocked: a single fixed board, no rescues.</summary>
+        public void StartPuzzle(int index)
+        {
+            if (index < 0 || index >= PuzzleMode.Count) return;
+            if (!PuzzleMode.IsUnlocked(index, _puzzleStars)) return;
+            LogRunEndIfNeeded("new_run");
+            NewRun(PuzzleMode.SeedFor(index), index + 1, false, false, index);
+        }
+
         /// <summary>Starts a fresh run: score, streak, rescues and run stats reset, boards come from `seed`.</summary>
-        public void NewRun(ulong seed, int startRound = 1, bool tutorial = false, bool daily = false)
+        public void NewRun(ulong seed, int startRound = 1, bool tutorial = false, bool daily = false, int puzzle = -1)
         {
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             StopAllCoroutines();
@@ -689,6 +726,22 @@ namespace BoomChain.View
             if (_menu != null) _menu.Hide();
             if (_hud != null && !_hud.gameObject.activeSelf) _hud.gameObject.SetActive(true);
             if (_boardMatRoot != null) _boardMatRoot.gameObject.SetActive(true);
+            _puzzleMode = puzzle >= 0;
+            _puzzleIndex = _puzzleMode ? Mathf.Clamp(puzzle, 0, PuzzleMode.Count - 1) : -1;
+            _puzzleSolvedRef = false;
+            _puzzleEarnedStars = 0;
+            _puzzleNewBestStars = false;
+            _puzzleBestStars = _puzzleIndex >= 0 ? _puzzleStars[_puzzleIndex] : 0;
+            _puzzleTapsUsed = 0;
+            _puzzlePar = 0;
+            _puzzleTwoStar = 0;
+            _puzzleBudget = 0;
+            _puzzleEndLogged = false;
+            if (_puzzleMode)
+            {
+                daily = false;
+                tutorial = false;
+            }
             _runSeed = seed;
             _dailyMode = daily;
             _dailyStartBest = daily ? _dailyBest : 0;
@@ -713,8 +766,8 @@ namespace BoomChain.View
             _tutorialTarget = -1;
             _tutorialResolvePending = false;
             _telemetry.Event("run_start", BoomTelemetry.Kv("seed", seed, "round", startRound, "tutorial", _tutorialPendingBoard,
-                "daily", daily, "date", daily ? _dailyDateKey : 0, "best", _best));
-            LoadRound(startRound);
+                "daily", daily, "date", daily ? _dailyDateKey : 0, "best", _best, "puzzle", _puzzleMode, "puzzle_index", _puzzleIndex));
+            LoadRound(_puzzleMode ? _puzzleIndex + 1 : startRound);
         }
 
         private void DestroyBoard()
@@ -757,24 +810,28 @@ namespace BoomChain.View
             _tutorialStep = -1;
             _tutorialTarget = -1;
 
-            _round = Mathf.Max(1, round);
-            if (_round > _bestLevel)
+            _round = _puzzleMode ? _puzzleIndex + 1 : Mathf.Max(1, round);
+            if (!_puzzleMode)
             {
-                _bestLevel = _round;
-                SaveProfile();
-            }
-            // "Reach level N without a rescue": Daily runs simply never offer a rescue.
-            if (_rescuesUsed == 0 && !_bonusRescueUsed && _round > _lifetimeBestLevelNoRescue)
-            {
-                _lifetimeBestLevelNoRescue = _round;
-                SaveProfile();
+                if (_round > _bestLevel)
+                {
+                    _bestLevel = _round;
+                    SaveProfile();
+                }
+                // "Reach level N without a rescue": Daily runs simply never offer a rescue.
+                if (_rescuesUsed == 0 && !_bonusRescueUsed && _round > _lifetimeBestLevelNoRescue)
+                {
+                    _lifetimeBestLevelNoRescue = _round;
+                    SaveProfile();
+                }
             }
 
             // The first run after the guided tutorial gets one clean hand-made hexagon (no bombs,
             // no stones) before random silhouettes take over from level 3 on.
-            bool useWarmup = leavingTutorial && _round == 2;
+            bool useWarmup = !_puzzleMode && leavingTutorial && _round == 2;
             _level = enterTutorial ? LevelGenerator.GenerateTutorial()
-                : (useWarmup ? LevelGenerator.GenerateWarmup() : LevelGenerator.Generate(_runSeed, _round));
+                : (_puzzleMode ? PuzzleMode.Generate(_puzzleIndex)
+                : (useWarmup ? LevelGenerator.GenerateWarmup() : LevelGenerator.Generate(_runSeed, _round)));
             _session = new BoomSession(_level);
             _boardStartTime = Time.unscaledTime;
             _boardHintUsed = false;
@@ -788,8 +845,9 @@ namespace BoomChain.View
             _hud.HideOverlay();
             _hud.HideTutorialCard();
             _hud.SetHintText("");
-            _hud.SetSpecialRule(DescribeSpecials(_level));
-            _hud.SetLevel(_round, _dailyMode);
+            _hud.SetRestartLabel(_puzzleMode ? "RETRY" : "NEW RUN");
+            _hud.SetSpecialRule(_puzzleMode ? DescribePuzzleRule(_level) : DescribeSpecials(_level));
+            _hud.SetLevel(_round, _dailyMode, _puzzleMode);
             _hud.SetTaps(0, _level.TapBudget);
             RefreshScoreHud();
 
@@ -801,13 +859,35 @@ namespace BoomChain.View
             else
             {
                 TryShowSpecialTip();
-                _telemetry.Event("board_start", BoomTelemetry.Kv("round", _round, "cells", _level.CellCount, "planned", _level.PlannedTaps,
-                    "budget", _level.TapBudget, "bombs", _level.BombCount, "stones", _level.StoneCount, "exact", _level.ExactBudget,
-                    "warmup", useWarmup, "daily", _dailyMode));
+                if (_puzzleMode)
+                {
+                    _puzzlePar = PuzzleMode.ParTaps(_level);
+                    _puzzleTwoStar = PuzzleMode.TwoStarTaps(_level);
+                    _puzzleBudget = _level.TapBudget;
+                    _puzzleBestStars = _puzzleStars[_puzzleIndex];
+                    _telemetry.Event("puzzle_start", BoomTelemetry.Kv("index", _puzzleIndex, "number", _puzzleIndex + 1, "cells", _level.CellCount,
+                        "planned", _level.PlannedTaps, "two_star", _puzzleTwoStar, "budget", _level.TapBudget,
+                        "bombs", _level.BombCount, "stones", _level.StoneCount, "seed", _level.Seed));
+                }
+                else
+                {
+                    _telemetry.Event("board_start", BoomTelemetry.Kv("round", _round, "cells", _level.CellCount, "planned", _level.PlannedTaps,
+                        "budget", _level.TapBudget, "bombs", _level.BombCount, "stones", _level.StoneCount, "exact", _level.ExactBudget,
+                        "warmup", useWarmup, "daily", _dailyMode));
+                }
             }
             MaybeShowStreakTip();
             CheckAchievements();
             FlushAchievementToasts();
+        }
+
+        /// <summary>Puzzle rule line: par for 3 stars and the two lower thresholds.</summary>
+        private static string DescribePuzzleRule(BoomLevel level)
+        {
+            int par = PuzzleMode.ParTaps(level);
+            int two = PuzzleMode.TwoStarTaps(level);
+            int budget = Mathf.Max(1, level.TapBudget);
+            return "3 STARS IN " + par + (par == 1 ? " TAP" : " TAPS") + "  \u2022  2 STARS IN " + two + "  \u2022  1 STAR IN " + budget;
         }
 
         private static string DescribeSpecials(BoomLevel level)
@@ -827,9 +907,10 @@ namespace BoomChain.View
         private void RefreshScoreHud()
         {
             int live = _score + _pending;
-            _hud.SetScore(live, _streak);
-            _hud.SetBest(Mathf.Max(_best, live));
-            if (_audio != null) _audio.SetStreak(_streak);
+            int shownStreak = _puzzleMode ? 0 : _streak; // puzzle runs are scored in stars, not streak multipliers
+            _hud.SetScore(live, shownStreak);
+            _hud.SetBest(_puzzleMode ? _best : Mathf.Max(_best, live));
+            if (_audio != null) _audio.SetStreak(shownStreak);
         }
 
         // ------------------------------------------------------------------ onboarding tips (bomb / stone / streak)
@@ -981,22 +1062,33 @@ namespace BoomChain.View
             return now.Hour * 3600 + now.Minute * 60 + now.Second;
         }
 
-        private string BuildDailyInfo()
+        /// <summary>Two lines for the DAILY CHALLENGE card: status + streak / countdown, then best score.</summary>
+        private string[] BuildDailyInfo()
         {
             int left = DailyAttemptsLeft;
+            int alive = DailyStreakAlive;
             if (left > 0)
             {
-                string s = left + (left == 1 ? " TRY LEFT" : " TRIES LEFT");
-                if (_dailyBest > 0) s += "  •  BEST " + _dailyBest.ToString("N0", CultureInfo.InvariantCulture);
-                int alive = DailyStreakAlive;
-                if (alive > 0) s += "  •  STREAK " + alive;
-                return s;
+                string line1 = left + (left == 1 ? " TRY LEFT" : " TRIES LEFT");
+                if (alive > 0) line1 += "  \u2022  STREAK " + alive;
+                string line2 = _dailyBest > 0 ? "BEST " + _dailyBest.ToString("N0", CultureInfo.InvariantCulture) : "NO SCORE YET";
+                return new[] { line1, line2 };
             }
             System.DateTime now = System.DateTime.Now;
             System.TimeSpan until = now.Date.AddDays(1) - now;
             if (until < System.TimeSpan.Zero) until = System.TimeSpan.Zero;
             string countdown = ((int)until.TotalHours).ToString("00") + ":" + until.Minutes.ToString("00") + ":" + until.Seconds.ToString("00");
-            return "DONE  •  BEST " + _dailyBest.ToString("N0", CultureInfo.InvariantCulture) + "  •  NEXT IN " + countdown;
+            string doneLine = "DONE  \u2022  NEXT IN " + countdown;
+            string bestLine = "BEST " + _dailyBest.ToString("N0", CultureInfo.InvariantCulture) + (alive > 0 ? "  \u2022  STREAK " + alive : string.Empty);
+            return new[] { doneLine, bestLine };
+        }
+
+        /// <summary>Second line of the PUZZLES card: what to play next.</summary>
+        private string BuildPuzzleInfo()
+        {
+            if (PuzzleTotalStars >= PuzzleMode.MaxStars) return "ALL 36 STARS!";
+            int next = PuzzleMode.NextToPlay(_puzzleStars);
+            return next >= 0 ? "NEXT: PUZZLE " + (next + 1) : "12 PUZZLES";
         }
 
         private string[] BuildProfileStats()
@@ -1026,8 +1118,12 @@ namespace BoomChain.View
             _menu.SetStats(_best, _bestLevel, _games);
             _menu.SetSound(_soundOn);
             _menu.SetVibration(_vibrationOn);
-            _menu.SetDaily(BuildDailyInfo());
-            _menu.SetProfile(BuildProfileStats(), _recentScores.ToArray(), _achMask, _theme, UnlockedThemes, BuildThemeNote());
+            _menu.SetRank(ChainRank.MenuTitle(_best), ChainRank.Progress(_best), ChainRank.MenuDetail(_best));
+            string[] daily = BuildDailyInfo();
+            _menu.SetDaily(daily[0], daily[1]);
+            _menu.SetPuzzlesInfo(PuzzleTotalStars + " / " + PuzzleMode.MaxStars + " STARS", BuildPuzzleInfo());
+            _menu.SetPuzzles(_puzzleStars, PuzzleTotalStars);
+            _menu.SetProfile(BuildProfileStats(), _recentScores.ToArray(), _achMask, _theme, UnlockedThemes, BuildThemeNote(), ChainRank.Line(_best));
         }
 
         private void UpdateMenuDailyCountdown()
@@ -1037,7 +1133,8 @@ namespace BoomChain.View
             if (sec == _lastDailyInfoSecond) return;
             _lastDailyInfoSecond = sec;
             if (_dailyDateKey != TodayKey) EnsureDailyRollover();
-            _menu.SetDaily(BuildDailyInfo());
+            string[] daily = BuildDailyInfo();
+            _menu.SetDaily(daily[0], daily[1]);
         }
 
         // ------------------------------------------------------------------ guided tutorial
@@ -1239,12 +1336,14 @@ namespace BoomChain.View
                 if (_menu.Page == BoomMenu.MenuPage.HowTo) OnMenuHowToClose();
                 else if (_menu.Page == BoomMenu.MenuPage.Settings) OnMenuSettingsClose();
                 else if (_menu.Page == BoomMenu.MenuPage.Profile) OnMenuProfileClose();
+                else if (_menu.Page == BoomMenu.MenuPage.Puzzles) OnPuzzlesClose();
                 return;
             }
 
             if (_hud.OverlayActive)
             {
                 if (_hud.Overlay == BoomHud.OverlayKind.Pause) ResumeFromPause();
+                else if (_hud.Overlay == BoomHud.OverlayKind.Puzzle) OpenPuzzles();
                 return;
             }
             if (_busy) return;
@@ -1270,6 +1369,12 @@ namespace BoomChain.View
                         _menu.PulseButton(_menu.DailyButton);
                         _audio.Click();
                         OnMenuDailyPressed();
+                    }
+                    else if (_menu.PuzzlesButton.Contains(screenPos))
+                    {
+                        _menu.PulseButton(_menu.PuzzlesButton);
+                        _audio.Click();
+                        OpenPuzzles();
                     }
                     else if (_menu.HowToButton.Contains(screenPos))
                     {
@@ -1346,7 +1451,65 @@ namespace BoomChain.View
                         }
                     }
                     break;
+
+                case BoomMenu.MenuPage.Puzzles:
+                    if (_menu.PuzzlesCloseButton.Contains(screenPos))
+                    {
+                        OnPuzzlesClose();
+                    }
+                    else
+                    {
+                        for (int i = 0; i < PuzzleMode.Count; i++)
+                        {
+                            BoomHud.HudButton chip = _menu.PuzzleButton(i);
+                            if (chip != null && chip.Contains(screenPos))
+                            {
+                                OnPuzzlePressed(i);
+                                break;
+                            }
+                        }
+                    }
+                    break;
             }
+        }
+
+        // ------------------------------------------------------------------ puzzles page
+
+        /// <summary>Opens the PUZZLES page from the menu or straight from a puzzle-result overlay.</summary>
+        private void OpenPuzzles()
+        {
+            if (_menu == null) return;
+            if (_screen != AppScreen.Menu) ShowMainMenu();
+            _menu.SetPuzzleNote("Tap an unlocked puzzle to play  \u2022  each clear unlocks the next");
+            RefreshMenuData();
+            _menu.ShowPuzzles();
+            _telemetry.Event("puzzles_open", BoomTelemetry.Kv("stars", PuzzleTotalStars));
+        }
+
+        private void OnPuzzlesClose()
+        {
+            if (_menu == null || _menu.Page != BoomMenu.MenuPage.Puzzles) return;
+            _menu.PulseButton(_menu.PuzzlesCloseButton);
+            _audio.Click();
+            _menu.ShowMain();
+            RefreshMenuData();
+        }
+
+        private void OnPuzzlePressed(int index)
+        {
+            if (_menu == null || index < 0 || index >= PuzzleMode.Count) return;
+            BoomHud.HudButton chip = _menu.PuzzleButton(index);
+            if (!PuzzleMode.IsUnlocked(index, _puzzleStars))
+            {
+                _menu.PulseButton(chip);
+                _menu.SetPuzzleNote("LOCKED  \u2022  Clear Puzzle " + index + " to unlock Puzzle " + (index + 1));
+                _telemetry.Event("puzzle_locked", BoomTelemetry.Kv("index", index, "number", index + 1));
+                return;
+            }
+            _menu.PulseButton(chip);
+            _audio.Click();
+            _telemetry.Event("puzzle_open", BoomTelemetry.Kv("index", index, "number", index + 1, "best_stars", _puzzleStars[index]));
+            StartPuzzle(index);
         }
 
         private void OnMenuDailyPressed()
@@ -1381,7 +1544,7 @@ namespace BoomChain.View
                 // Locked: wiggle the chip and explain the requirement in the note line.
                 _menu.PulseButton(_menu.ThemeButton(index));
                 _menu.SetProfile(BuildProfileStats(), _recentScores.ToArray(), _achMask, _theme, UnlockedThemes,
-                    "LOCKED  •  " + BoomThemes.All[index].UnlockText);
+                    "LOCKED  \u2022  " + BoomThemes.All[index].UnlockText, ChainRank.Line(_best));
                 _telemetry.Event("theme_locked", BoomTelemetry.Kv("theme", BoomThemes.All[index].Name));
                 return;
             }
@@ -1476,6 +1639,8 @@ namespace BoomChain.View
             _lifetimeDailyFinished = 0;
             _lifetimeDailyBestStreak = 0;
             _dailyBestAllTime = 0;
+            for (int i = 0; i < _puzzleStars.Length; i++) _puzzleStars[i] = 0;
+            _puzzleSolvedRef = false;
             _recentScores.Clear();
             _dailyUsed = 0;
             _dailyBest = 0;
@@ -1530,8 +1695,13 @@ namespace BoomChain.View
             _pressActive = false;
             _dragging = false;
             _pressCell = -1;
-            _telemetry.Event("pause", BoomTelemetry.Kv("round", _round, "taps", _session.TapsUsed, "tutorial", _tutorialActive, "daily", _dailyMode));
-            _hud.ShowPause(_round, _score + _pending, _streak, Mathf.Max(_best, _score + _pending), RescuesLeft, _soundOn, _dailyMode);
+            _telemetry.Event("pause", BoomTelemetry.Kv("round", _round, "taps", _session.TapsUsed, "tutorial", _tutorialActive, "daily", _dailyMode,
+                "puzzle", _puzzleMode, "puzzle_index", _puzzleIndex));
+            int panelBest = _puzzleMode ? _best : Mathf.Max(_best, _score + _pending);
+            _hud.ShowPause(_round, _score + _pending, _streak, panelBest, RescuesLeft, _soundOn, _dailyMode,
+                _puzzleMode ? "Puzzle " + (_puzzleIndex + 1) + "  \u2022  leaving abandons the try" : null,
+                _puzzleMode ? "Puzzle " + (_puzzleIndex + 1) : null,
+                _puzzleMode ? "RETRY" : null);
         }
 
         private void ResumeFromPause()
@@ -1596,7 +1766,7 @@ namespace BoomChain.View
             }
             if (_hud.PauseButton.Contains(screenPos)) { _hud.PulseButton(_hud.PauseButton); _audio.Click(); PauseGame(); return; }
 
-            // During the tutorial the regular HUD helpers (zoom, hint, skip, new run) are ignored:
+            // During the tutorial the regular HUD helpers (zoom, hint, new run) are ignored:
             // only the highlighted gem, pause and the tutorial's SKIP button react.
             if (!_tutorialActive)
             {
@@ -1607,14 +1777,7 @@ namespace BoomChain.View
                 {
                     _hud.PulseButton(_hud.RestartButton);
                     _audio.Click();
-                    StartRunFromUi();
-                    return;
-                }
-                if (_hud.SkipButton.Contains(screenPos))
-                {
-                    _hud.PulseButton(_hud.SkipButton);
-                    _audio.Click();
-                    LoadRound(_round + 1);
+                    if (_puzzleMode) StartPuzzle(_puzzleIndex); else StartRunFromUi();
                     return;
                 }
             }
@@ -1922,6 +2085,29 @@ namespace BoomChain.View
                 if (outcome.ChainCount > _lifetimeBestChain) _lifetimeBestChain = outcome.ChainCount;
                 if (_streak > _lifetimeBestStreak) _lifetimeBestStreak = _streak;
                 if (!_boardHintUsed && !_rescueUsedOnBoard) _lifetimeCleanBoards++;
+
+                if (_puzzleMode)
+                {
+                    // Puzzle: stars come from taps used vs par; the lifetime best score is untouched.
+                    RefreshScoreHud();
+                    int stars = PuzzleMode.StarsForTaps(_level, outcome.TapsUsed);
+                    int par = PuzzleMode.ParTaps(_level);
+                    _telemetry.Event("puzzle_solved", BoomTelemetry.Kv("index", _puzzleIndex, "number", _puzzleIndex + 1, "taps", outcome.TapsUsed,
+                        "par", par, "budget", _session.TapBudget, "stars", stars, "chain", outcome.ChainCount, "hint", _boardHintUsed,
+                        "sec", Time.unscaledTime - _boardStartTime));
+                    _board.ShowPuzzleBanner(stars, outcome.TapsUsed, par);
+                    _audio.Win();
+                    Vibrate(stars >= 3 ? 46 : 26);
+                    CheckAchievements();
+                    FlushAchievementToasts();
+                    yield return UiKit.WaitSeconds(1.06f); // let all three stars pop before the result panel
+                    if (_board == null) yield break;
+                    _busy = false;
+                    ShowPuzzleResult(true);
+                    yield break;
+                }
+
+                int bestBefore = _best;
                 bool newBestLive = _score > _best;
                 if (newBestLive) _best = _score;
                 SaveProfile();
@@ -1931,9 +2117,20 @@ namespace BoomChain.View
                     "rescued", _rescueUsedOnBoard, "points", levelPoints, "streak", _streak, "banner_mult", multiplier,
                     "new_best", newBestLive, "chain", outcome.ChainCount, "daily", _dailyMode));
 
-                _board.ShowClearBanner(levelPoints, multiplier, outcome.ChainCount);
+                // Chain Rank: crossing a lifetime-best threshold is a celebration toast (the rank
+                // is derived from the best score, so it can never drop on a later run).
+                int rankUp = newBestLive ? ChainRank.RankUpIndex(bestBefore, _best) : -1;
+                if (rankUp >= 0)
+                {
+                    if (!_tutorialActive && !_tutorialResolvePending) _hud.ShowToast(ChainRank.RankUpTitle(rankUp), ChainRank.RankUpDetail(rankUp));
+                    _telemetry.Event("rank_up", BoomTelemetry.Kv("index", rankUp, "rank", ChainRank.Names[rankUp], "from", bestBefore, "best", _best,
+                        "round", _round, "daily", _dailyMode));
+                }
+
+                string clearTag = !_boardHintUsed && outcome.TapsUsed <= _level.PlannedTaps && _streak <= 2 && outcome.ChainCount < 12 ? "PAR!" : null;
+                _board.ShowClearBanner(levelPoints, multiplier, outcome.ChainCount, clearTag);
                 _audio.Win();
-                Vibrate(_streak >= 2 ? 28 : 18);
+                Vibrate(rankUp >= 0 ? 60 : (_streak >= 2 ? 28 : 18));
                 if (!_tutorialActive) MaybeShowStreakTip();
                 CheckAchievements();
                 FlushAchievementToasts();
@@ -1971,6 +2168,60 @@ namespace BoomChain.View
             ShowFailOverlay();
         }
 
+        // ------------------------------------------------------------------ puzzle results (stars / fail)
+
+        /// <summary>Logs the end of the current puzzle attempt exactly once (solved, failed or abandoned).</summary>
+        private void LogPuzzleEndIfNeeded(bool solved, string cause)
+        {
+            if (!_puzzleMode || _puzzleEndLogged) return;
+            _puzzleEndLogged = true;
+            _runLogged = true;
+            if (_session != null && _puzzleEarnedStars <= 0 && !solved)
+            {
+                _puzzleTapsUsed = _session.TapsUsed;
+                if (_level != null)
+                {
+                    _puzzlePar = PuzzleMode.ParTaps(_level);
+                    _puzzleBudget = _level.TapBudget;
+                }
+            }
+            if (_puzzleBestStars <= 0 && _puzzleIndex >= 0 && _puzzleIndex < _puzzleStars.Length) _puzzleBestStars = _puzzleStars[_puzzleIndex];
+            _telemetry.Event("puzzle_end", BoomTelemetry.Kv("index", _puzzleIndex, "number", _puzzleIndex + 1, "solved", solved, "cause", cause,
+                "stars", _puzzleEarnedStars, "best_stars", _puzzleBestStars, "new_best_stars", _puzzleNewBestStars,
+                "taps", _puzzleTapsUsed, "par", _puzzlePar, "budget", _puzzleBudget, "total_stars", PuzzleTotalStars,
+                "sec", Time.unscaledTime - _runStartTime));
+        }
+
+        /// <summary>Banks the puzzle result (best stars kept) and shows the star panel (solved or out of taps).</summary>
+        private void ShowPuzzleResult(bool solved)
+        {
+            _busy = false;
+            HideTip();
+            _puzzleSolvedRef = solved;
+            _puzzleTapsUsed = _session != null ? _session.TapsUsed : 0;
+            _puzzlePar = PuzzleMode.ParTaps(_level);
+            _puzzleTwoStar = PuzzleMode.TwoStarTaps(_level);
+            _puzzleBudget = _level != null ? _level.TapBudget : 0;
+            int earned = solved ? PuzzleMode.StarsForTaps(_level, _puzzleTapsUsed) : 0;
+            int prevBest = _puzzleIndex >= 0 && _puzzleIndex < _puzzleStars.Length ? _puzzleStars[_puzzleIndex] : 0;
+            int merged = PuzzleMode.MergeStars(prevBest, earned);
+            _puzzleEarnedStars = earned;
+            _puzzleBestStars = merged;
+            _puzzleNewBestStars = earned > prevBest;
+            if (_puzzleIndex >= 0 && _puzzleIndex < _puzzleStars.Length) _puzzleStars[_puzzleIndex] = merged;
+            SaveProfile();
+            LogPuzzleEndIfNeeded(solved, solved ? "solved" : "out_of_taps");
+            int total = PuzzleTotalStars;
+            bool nextExists = _puzzleIndex + 1 < PuzzleMode.Count && PuzzleMode.IsUnlocked(_puzzleIndex + 1, _puzzleStars);
+            CheckAchievements();
+            FlushAchievementToasts();
+            RefreshMenuData();
+            _hud.ShowPuzzleResult(_puzzleIndex, solved, earned, merged, _puzzleNewBestStars && solved, _puzzleTapsUsed, _puzzlePar, _puzzleTwoStar,
+                _puzzleBudget, total, PuzzleMode.MaxStars, nextExists);
+            if (solved && _puzzleNewBestStars && earned >= 2) _hud.PlayCelebration();
+            Vibrate(solved ? (earned >= 3 ? 60 : 36) : 24);
+        }
+
         // ------------------------------------------------------------------ out of taps: rescue or game over
 
         private bool CanOfferRescue
@@ -1981,6 +2232,15 @@ namespace BoomChain.View
         private void ShowFailOverlay()
         {
             _autoPausePending = false;
+            if (_puzzleMode)
+            {
+                // Puzzles never offer a rescue: out of taps shows the result panel with 0 stars.
+                _telemetry.Event("puzzle_fail", BoomTelemetry.Kv("index", _puzzleIndex, "number", _puzzleIndex + 1, "taps", _session.TapsUsed,
+                    "budget", _session.TapBudget, "sec", Time.unscaledTime - _boardStartTime, "alive", _session.AliveCount, "hint", _boardHintUsed));
+                _pending = 0; // unfinished board points are forfeited, score does not matter for stars
+                ShowPuzzleResult(false);
+                return;
+            }
             _telemetry.Event("board_fail", BoomTelemetry.Kv("round", _round, "cells", _level.CellCount, "taps", _session.TapsUsed,
                 "budget", _session.TapBudget, "sec", Time.unscaledTime - _boardStartTime, "alive", _session.AliveCount,
                 "pending_lost", _pending, "hint", _boardHintUsed, "rescued", _rescueUsedOnBoard, "streak", _streak, "daily", _dailyMode));
@@ -2031,6 +2291,18 @@ namespace BoomChain.View
                     StartRunFromUi();
                 }
             }
+            else if (_hud.Overlay == BoomHud.OverlayKind.Puzzle)
+            {
+                if (_puzzleSolvedRef)
+                {
+                    if (_puzzleIndex + 1 < PuzzleMode.Count && PuzzleMode.IsUnlocked(_puzzleIndex + 1, _puzzleStars)) StartPuzzle(_puzzleIndex + 1);
+                    else OpenPuzzles();
+                }
+                else
+                {
+                    StartPuzzle(_puzzleIndex); // RETRY PUZZLE
+                }
+            }
             else if (_hud.Overlay == BoomHud.OverlayKind.Pause)
             {
                 ResumeFromPause();
@@ -2049,6 +2321,12 @@ namespace BoomChain.View
             {
                 ShowMainMenu();
             }
+            else if (_hud.Overlay == BoomHud.OverlayKind.Puzzle)
+            {
+                bool nextExists = _puzzleIndex + 1 < PuzzleMode.Count && PuzzleMode.IsUnlocked(_puzzleIndex + 1, _puzzleStars);
+                if (_puzzleSolvedRef && !nextExists) ShowMainMenu(); // last puzzle solved: secondary says MAIN MENU
+                else OpenPuzzles();
+            }
             else if (_hud.Overlay == BoomHud.OverlayKind.Pause)
             {
                 ShowMainMenu();
@@ -2057,19 +2335,28 @@ namespace BoomChain.View
 
         private void OnOverlayTertiary()
         {
-            if (_hud.Overlay == BoomHud.OverlayKind.Pause) StartRunFromUi();
+            if (_hud.Overlay == BoomHud.OverlayKind.Pause)
+            {
+                if (_puzzleMode) StartPuzzle(_puzzleIndex);
+                else StartRunFromUi();
+            }
             else if (_hud.Overlay == BoomHud.OverlayKind.GameOver) StartReplay();
         }
 
-        /// <summary>SHARE on the game-over panel: native Android share sheet, clipboard elsewhere.</summary>
+        /// <summary>SHARE on the game-over / puzzle-result panel: native Android share sheet, clipboard elsewhere.</summary>
         private void OnOverlayShare()
         {
-            string text = _dailyMode
-                ? DailyChallenge.ShareText(_dailyDateKey, _score, _round, _runBestChain, Mathf.Max(1, _dailyUsed), DailyStreakAlive)
-                : RunShare.Text(_score, _round, _runBoardsCleared, _runBestChain);
+            string text;
+            if (_puzzleMode && _puzzleSolvedRef)
+                text = PuzzleMode.ShareText(_puzzleIndex, _puzzleEarnedStars, _puzzleTapsUsed, _puzzlePar, PuzzleTotalStars);
+            else if (_dailyMode)
+                text = DailyChallenge.ShareText(_dailyDateKey, _score, _round, _runBestChain, Mathf.Max(1, _dailyUsed), DailyStreakAlive);
+            else
+                text = RunShare.Text(_score, _round, _runBoardsCleared, _runBestChain);
             LastShareText = text;
             bool native = BoomShare.Share(text, "Share Chainoku");
-            _telemetry.Event("share", BoomTelemetry.Kv("daily", _dailyMode, "round", _round, "score", _score, "best_chain", _runBestChain));
+            _telemetry.Event("share", BoomTelemetry.Kv("daily", _dailyMode, "puzzle", _puzzleMode, "puzzle_index", _puzzleIndex,
+                "round", _round, "score", _score, "best_chain", _runBestChain, "stars", _puzzleEarnedStars));
             _hud.ShowToast("SHARE READY", native ? "Pick an app to share your run" : "Result copied to clipboard");
         }
 
@@ -2225,6 +2512,8 @@ namespace BoomChain.View
             _gameOverPanelBest = _dailyMode ? _dailyBest : _best;
             _gameOverTitle = _dailyMode ? "DAILY DONE" : null;
             _gameOverReplayChain = _runBestChain >= 2 && _bestChainLevel != null && _bestChainTapCell >= 0 ? _runBestChain : 0;
+            _gameOverRankLine = ChainRank.Line(_best);
+            _gameOverRankProgress = ChainRank.Progress(_best);
             if (_dailyMode)
             {
                 int left = DailyAttemptsLeft;
@@ -2243,7 +2532,7 @@ namespace BoomChain.View
             SaveProfile();
             RefreshMenuData();
             _hud.ShowGameOver(_score, _gameOverPanelBest, _gameOverNewBest, _round, _runBoardsCleared, _runBestChain,
-                _gameOverTitle, _gameOverReplayChain, _gameOverPrimaryLabel);
+                _gameOverTitle, _gameOverReplayChain, _gameOverPrimaryLabel, _gameOverRankLine, _gameOverRankProgress);
             FlushAchievementToasts();
             if (_gameOverCelebrate) _hud.PlayCelebration();
             Vibrate(_gameOverCelebrate ? 60 : 24);
@@ -2253,7 +2542,7 @@ namespace BoomChain.View
         private void ShowGameOverOverlayAgain()
         {
             _hud.ShowGameOver(_score, _gameOverPanelBest, _gameOverNewBest, _round, _runBoardsCleared, _runBestChain,
-                _gameOverTitle, _gameOverReplayChain, _gameOverPrimaryLabel);
+                _gameOverTitle, _gameOverReplayChain, _gameOverPrimaryLabel, _gameOverRankLine, _gameOverRankProgress);
         }
 
         // ------------------------------------------------------------------ telemetry
@@ -2262,6 +2551,12 @@ namespace BoomChain.View
         {
             if (_runLogged || _screen != AppScreen.Game || _session == null) return;
             _runLogged = true;
+            if (_puzzleMode)
+            {
+                // Puzzle attempts log their own puzzle_end and never touch recent run scores or Daily stats.
+                LogPuzzleEndIfNeeded(false, cause);
+                return;
+            }
             _telemetry.Event("run_end", BoomTelemetry.Kv("score", _score, "round", _round, "boards", _runBoardsCleared, "taps", _runTaps,
                 "sec", Time.unscaledTime - _runStartTime, "cause", cause, "new_best", _score > _runStartBest, "best", _best,
                 "best_chain", _runBestChain, "rescues_offered", _runRescuesOffered, "tutorial_run", _runWasTutorial,
@@ -2368,6 +2663,18 @@ namespace BoomChain.View
             _lifetimeDailyFinished = 0;
             _lifetimeDailyBestStreak = 0;
             _dailyBestAllTime = 0;
+            for (int i = 0; i < _puzzleStars.Length; i++) _puzzleStars[i] = 0;
+            _puzzleMode = false;
+            _puzzleIndex = -1;
+            _puzzleSolvedRef = false;
+            _puzzleEarnedStars = 0;
+            _puzzleBestStars = 0;
+            _puzzleNewBestStars = false;
+            _puzzleTapsUsed = 0;
+            _puzzlePar = 0;
+            _puzzleTwoStar = 0;
+            _puzzleBudget = 0;
+            _puzzleEndLogged = true;
             _recentScores.Clear();
             _dailyDateKey = 0;
             _dailyUsed = 0;
@@ -2387,6 +2694,7 @@ namespace BoomChain.View
             {
                 _hud.SetBest(Mathf.Max(0, _score + _pending));
                 _hud.ClearToasts();
+                _hud.SetRestartLabel("NEW RUN");
             }
             RefreshMenuData();
         }
@@ -2418,6 +2726,23 @@ namespace BoomChain.View
         public void SetTutorialDoneForTests(bool done)
         {
             _tutorialDone = done;
+        }
+
+        /// <summary>Test seam: set the lifetime best score (drives Chain Rank on menu / profile / game over).</summary>
+        public void SetBestForTests(int score)
+        {
+            _best = Mathf.Max(0, score);
+            _runStartBest = _best;
+            if (_hud != null) _hud.SetBest(_best);
+            RefreshMenuData();
+        }
+
+        /// <summary>Test seam: set the saved stars of one puzzle and refresh the menu.</summary>
+        public void SetPuzzleStarsForTests(int index, int stars)
+        {
+            if (index < 0 || index >= PuzzleMode.Count) return;
+            _puzzleStars[index] = Mathf.Clamp(stars, 0, PuzzleMode.MaxStarsPerPuzzle);
+            RefreshMenuData();
         }
 
         // ------------------------------------------------------------------ command line, saved profile
@@ -2480,6 +2805,7 @@ namespace BoomChain.View
             _lifetimeDailyFinished = 0;
             _lifetimeDailyBestStreak = 0;
             _dailyBestAllTime = 0;
+            for (int i = 0; i < _puzzleStars.Length; i++) _puzzleStars[i] = 0;
             _recentScores.Clear();
             _dailyDateKey = 0;
             _dailyUsed = 0;
@@ -2526,6 +2852,8 @@ namespace BoomChain.View
                     if (int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed)) _recentScores.Add(Mathf.Max(0, parsed));
                 }
                 while (_recentScores.Count > 10) _recentScores.RemoveAt(0);
+                int[] savedStars = PuzzleMode.Decode(PlayerPrefs.GetString(PrefPuzzleStars, string.Empty));
+                for (int i = 0; i < _puzzleStars.Length && i < savedStars.Length; i++) _puzzleStars[i] = savedStars[i];
             }
             BoomSettings.ReduceEffects = _reduceFx;
             EnsureDailyRollover();
@@ -2574,6 +2902,7 @@ namespace BoomChain.View
                 sb.Append(_recentScores[i].ToString(CultureInfo.InvariantCulture));
             }
             PlayerPrefs.SetString(PrefRecent, sb.ToString());
+            PlayerPrefs.SetString(PrefPuzzleStars, PuzzleMode.Encode(_puzzleStars));
             PlayerPrefs.Save();
         }
     }

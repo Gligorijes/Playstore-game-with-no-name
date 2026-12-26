@@ -182,6 +182,121 @@ namespace BoomChain.Logic
         }
     }
 
+    /// <summary>
+    /// Offline mastery ladder: ten ranks keyed to the lifetime best score. The best never drops
+    /// (only RESET PROGRESS clears it), so ranks are permanent milestones and every run has a
+    /// visible next target. Pure logic shared by the menu pill, PROFILE and the game-over panel.
+    /// </summary>
+    public static class ChainRank
+    {
+        public const int Count = 10;
+
+        public static readonly string[] Names =
+        {
+            "ROOKIE", "SPARK", "CHAINER", "TACTICIAN", "ORBITER",
+            "MASTER", "GRANDMASTER", "ARCHITECT", "COSMIC LEGEND", "CHAIN LEGEND"
+        };
+
+        /// <summary>Minimum best score for each rank (strictly ascending; rank 0 starts at 0).</summary>
+        public static readonly int[] Thresholds = { 0, 400, 1200, 3000, 6000, 10000, 16000, 25000, 40000, 65000 };
+
+        public static int IndexFor(int bestScore)
+        {
+            int s = Math.Max(0, bestScore);
+            int idx = 0;
+            for (int i = 1; i < Thresholds.Length; i++)
+            {
+                if (s >= Thresholds[i]) idx = i;
+                else break;
+            }
+            return idx;
+        }
+
+        public static string NameFor(int bestScore)
+        {
+            return Names[IndexFor(bestScore)];
+        }
+
+        public static bool IsTop(int bestScore)
+        {
+            return IndexFor(bestScore) >= Count - 1;
+        }
+
+        /// <summary>Minimum best score for the next rank, or 0 when the top rank is already reached.</summary>
+        public static int NextThreshold(int bestScore)
+        {
+            int idx = IndexFor(bestScore);
+            return idx >= Count - 1 ? 0 : Thresholds[idx + 1];
+        }
+
+        public static int PointsToNext(int bestScore)
+        {
+            int idx = IndexFor(bestScore);
+            if (idx >= Count - 1) return 0;
+            return Math.Max(0, Thresholds[idx + 1] - Math.Max(0, bestScore));
+        }
+
+        /// <summary>Progress within the current rank toward the next: 0..1 (1 at the top rank).</summary>
+        public static float Progress(int bestScore)
+        {
+            int s = Math.Max(0, bestScore);
+            int idx = IndexFor(s);
+            if (idx >= Count - 1) return 1f;
+            int lo = Thresholds[idx];
+            int hi = Thresholds[idx + 1];
+            float p = hi > lo ? (float)(s - lo) / (hi - lo) : 1f;
+            if (p < 0f) p = 0f;
+            if (p > 1f) p = 1f;
+            return p;
+        }
+
+        /// <summary>Menu pill title, e.g. "CHAIN RANK  •  SPARK".</summary>
+        public static string MenuTitle(int bestScore)
+        {
+            return "CHAIN RANK  \u2022  " + NameFor(bestScore);
+        }
+
+        /// <summary>Menu pill detail, e.g. "1,490 / 3,000  •  NEXT: TACTICIAN".</summary>
+        public static string MenuDetail(int bestScore)
+        {
+            int idx = IndexFor(bestScore);
+            if (idx >= Count - 1)
+                return "TOP RANK REACHED  \u2022  BEST " + Math.Max(0, bestScore).ToString("N0", CultureInfo.InvariantCulture);
+            int s = Math.Max(0, bestScore);
+            return s.ToString("N0", CultureInfo.InvariantCulture) + " / " + Thresholds[idx + 1].ToString("N0", CultureInfo.InvariantCulture) +
+                   "  \u2022  NEXT: " + Names[idx + 1];
+        }
+
+        /// <summary>One-line rank status used on PROFILE and the game-over panel.</summary>
+        public static string Line(int bestScore)
+        {
+            int idx = IndexFor(bestScore);
+            if (idx >= Count - 1) return "CHAIN RANK  \u2022  " + Names[idx] + "  \u2022  TOP RANK REACHED";
+            return "CHAIN RANK  \u2022  " + Names[idx] + "  \u2022  NEXT: " + Names[idx + 1] + " AT " + Thresholds[idx + 1].ToString("N0", CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>Index of the newly reached rank when the best crossed one or more thresholds, else -1.</summary>
+        public static int RankUpIndex(int previousBest, int newBest)
+        {
+            int before = IndexFor(previousBest);
+            int after = IndexFor(newBest);
+            return after > before ? after : -1;
+        }
+
+        public static string RankUpTitle(int rankIndex)
+        {
+            int idx = Math.Max(0, Math.Min(Count - 1, rankIndex));
+            return "RANK UP  \u2022  " + Names[idx];
+        }
+
+        public static string RankUpDetail(int rankIndex)
+        {
+            int idx = Math.Max(0, Math.Min(Count - 1, rankIndex));
+            if (idx >= Count - 1) return "Top rank reached \u2014 you are a Chain Legend";
+            return "Next: " + Names[idx + 1] + " at " + Thresholds[idx + 1].ToString("N0", CultureInfo.InvariantCulture);
+        }
+    }
+
     public sealed class AchievementDef
     {
         public readonly string Id;

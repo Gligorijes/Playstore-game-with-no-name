@@ -8,15 +8,17 @@ using UnityEngine.UI;
 namespace BoomChain.View
 {
     /// <summary>
-    /// Title screen: an animated crest + wordmark over rotating emblem rings, three glass stat
-    /// cards, a big glossy PLAY button, DAILY CHALLENGE (gem badge, tries + countdown), HOW TO
-    /// PLAY, SETTINGS (sound, vibration, export, reset) and PROFILE (extended stats, last-10 run
-    /// bars, 18 achievements and unlockable colour themes with palette swatches). Everything is
-    /// built from code and laid out around the canvas centre.
+    /// Title screen: Chain Rank pill, animated crest + wordmark over rotating emblem rings and
+    /// orbiting planets, three glass stat cards, a big glossy PLAY button, a competition row with
+    /// DAILY CHALLENGE and PUZZLES, HOW TO PLAY, SETTINGS and PROFILE. Sub-pages: HOW TO PLAY,
+    /// SETTINGS (sound, vibration, effects, export, reset), PROFILE (rank line, extended stats,
+    /// last-10 run bars, 18 achievements, 6 unlockable colour themes) and PUZZLES (12 star-rated
+    /// boards, locked/unlocked/cleared states and total stars). Everything is built from code
+    /// and laid out around the canvas centre.
     /// </summary>
     public sealed class BoomMenu : MonoBehaviour
     {
-        public enum MenuPage { Main, HowTo, Settings, Profile }
+        public enum MenuPage { Main, HowTo, Settings, Profile, Puzzles }
 
         private sealed class Particle
         {
@@ -85,7 +87,26 @@ namespace BoomChain.View
         private BoomHud.HudButton _settingsCloseButton;
         private BoomHud.HudButton _dailyButton;
         private Text _dailyInfo;
+        private Text _dailyInfo2;
+        private Text _rankTitle;
+        private Text _rankDetail;
+        private Image _rankFill;
+        private BoomHud.HudButton _puzzlesButton;
+        private Text _puzzleInfo;
+        private Text _puzzleInfo2;
         private BoomHud.HudButton _profileButton;
+        private RectTransform _puzzlesRoot;
+        private CanvasGroup _puzzlesGroup;
+        private RectTransform _puzzlesCard;
+        private BoomHud.HudButton _puzzlesCloseButton;
+        private readonly BoomHud.HudButton[] _puzzleChips = new BoomHud.HudButton[PuzzleMode.Count];
+        private readonly Image[,] _puzzleChipStars = new Image[PuzzleMode.Count, PuzzleMode.MaxStarsPerPuzzle];
+        private readonly Image[] _puzzleChipRings = new Image[PuzzleMode.Count];
+        private readonly Text[] _puzzleChipInfo = new Text[PuzzleMode.Count];
+        private Text _puzzleSummary;
+        private Image _puzzleSummaryFill;
+        private Text _puzzleNote;
+        private Text _profileRank;
         private RectTransform _profileRoot;
         private CanvasGroup _profileGroup;
         private RectTransform _profileCard;
@@ -117,7 +138,30 @@ namespace BoomChain.View
         public BoomHud.HudButton ExportButton { get { return _exportButton; } }
         public BoomHud.HudButton ResetButton { get { return _resetButton; } }
         public BoomHud.HudButton SettingsCloseButton { get { return _settingsCloseButton; } }
-        public string DailyInfoText { get { return _dailyInfo != null ? _dailyInfo.text : string.Empty; } }
+        public BoomHud.HudButton PuzzlesButton { get { return _puzzlesButton; } }
+        public BoomHud.HudButton PuzzlesCloseButton { get { return _puzzlesCloseButton; } }
+        public BoomHud.HudButton PuzzleButton(int index)
+        {
+            return index >= 0 && index < _puzzleChips.Length ? _puzzleChips[index] : null;
+        }
+        public Image PuzzleChipStar(int index, int star)
+        {
+            return index >= 0 && index < PuzzleMode.Count && star >= 0 && star < PuzzleMode.MaxStarsPerPuzzle ? _puzzleChipStars[index, star] : null;
+        }
+        /// <summary>Both Daily info lines joined (kept for tests/quick checks).</summary>
+        public string DailyInfoText
+        {
+            get { return ((_dailyInfo != null ? _dailyInfo.text : string.Empty) + "   " + (_dailyInfo2 != null ? _dailyInfo2.text : string.Empty)).Trim(); }
+        }
+        public string DailyInfoText1 { get { return _dailyInfo != null ? _dailyInfo.text : string.Empty; } }
+        public string DailyInfoText2 { get { return _dailyInfo2 != null ? _dailyInfo2.text : string.Empty; } }
+        public string RankTitleText { get { return _rankTitle != null ? _rankTitle.text : string.Empty; } }
+        public string RankDetailText { get { return _rankDetail != null ? _rankDetail.text : string.Empty; } }
+        public string PuzzleInfoText { get { return _puzzleInfo != null ? _puzzleInfo.text : string.Empty; } }
+        public string PuzzleInfoText2 { get { return _puzzleInfo2 != null ? _puzzleInfo2.text : string.Empty; } }
+        public string PuzzleSummaryText { get { return _puzzleSummary != null ? _puzzleSummary.text : string.Empty; } }
+        public string PuzzleNoteText { get { return _puzzleNote != null ? _puzzleNote.text : string.Empty; } }
+        public string ProfileRankText { get { return _profileRank != null ? _profileRank.text : string.Empty; } }
         public string ProfileAchHeaderText { get { return _profileAchHeader != null ? _profileAchHeader.text : string.Empty; } }
         public string ThemeNoteText { get { return _themeNote != null ? _themeNote.text : string.Empty; } }
         public BoomHud.HudButton ThemeButton(int index)
@@ -137,10 +181,12 @@ namespace BoomChain.View
             BuildHowTo();
             BuildSettings();
             BuildProfile();
+            BuildPuzzles();
 
             _howToRoot.gameObject.SetActive(false);
             _settingsRoot.gameObject.SetActive(false);
             _profileRoot.gameObject.SetActive(false);
+            _puzzlesRoot.gameObject.SetActive(false);
             Page = MenuPage.Main;
             Visible = false;
             gameObject.SetActive(false);
@@ -272,6 +318,27 @@ namespace BoomChain.View
             Text tagline = UiKit.NewText(_mainRoot, "Tagline", "G A L A C T I C   C H A I N   P U Z Z L E", 29, BoomPalette.Rgb(178, 202, 255, 255), TextAnchor.MiddleCenter, FontStyle.Bold);
             tagline.rectTransform.PlaceInCenter(new Vector2(0f, 102f), new Vector2(1000f, 40f));
 
+            // ---- Chain Rank pill above the crest: title, progress bar toward the next rank, detail.
+            RectTransform rankRoot = UiKit.Rect("MenuRankPill", _mainRoot);
+            rankRoot.PlaceInCenter(new Vector2(0f, 800f), new Vector2(760f, 108f));
+            Image rankShadow = UiKit.NewImage(rankRoot, "MenuRankShadow", ProcSprites.Shadow, UiStyle.ShadowColor(0.46f), true);
+            rankShadow.rectTransform.PlaceInCenter(new Vector2(0f, -8f), new Vector2(806f, 142f));
+            Image rankBg = UiKit.NewImage(rankRoot, "MenuRankBg", ProcSprites.RoundedRectGradient, BoomPalette.Rgb(22, 18, 64, 236), true);
+            rankBg.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(760f, 108f));
+            UiStyle.GlossAndOutline(rankBg, new Vector2(760f, 108f), BoomPalette.WithAlpha(Color.Lerp(BoomPalette.Gold, BoomPalette.NeonCyan, 0.35f), 0.52f), 0.06f);
+            Image rankGlow = UiKit.NewImage(rankBg.transform, "MenuRankGlow", ProcSprites.Glow, BoomPalette.WithAlpha(BoomPalette.Gold, 0.26f));
+            rankGlow.rectTransform.PlaceInCenter(new Vector2(-322f, 0f), new Vector2(96f, 96f));
+            Image rankIcon = UiKit.NewImage(rankBg.transform, "MenuRankIcon", ProcSprites.Star, BoomPalette.Gold);
+            rankIcon.rectTransform.PlaceInCenter(new Vector2(-322f, 0f), new Vector2(44f, 44f));
+            _rankTitle = UiKit.NewText(rankBg.transform, "MenuRankName", "CHAIN RANK  \u2022  ROOKIE", 30, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            _rankTitle.rectTransform.PlaceInCenter(new Vector2(20f, 25f), new Vector2(660f, 40f));
+            Image rankTrack = UiKit.NewImage(rankBg.transform, "MenuRankTrack", ProcSprites.RoundedRect, BoomPalette.Rgb(7, 6, 28, 232), true);
+            rankTrack.rectTransform.PlaceInCenter(new Vector2(20f, -3f), new Vector2(620f, 12f));
+            _rankFill = UiKit.NewImage(rankTrack.transform, "MenuRankFill", ProcSprites.RoundedRect, BoomPalette.Gold, true);
+            _rankFill.rectTransform.Place(new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(0f, 12f));
+            _rankDetail = UiKit.NewText(rankBg.transform, "MenuRankNext", "", 21, BoomPalette.Rgb(186, 202, 240, 255), TextAnchor.MiddleCenter);
+            _rankDetail.rectTransform.PlaceInCenter(new Vector2(20f, -30f), new Vector2(660f, 28f));
+
             // ---- three glass stat cards (best score, best level, runs)
             float[] xs = { -307f, 0f, 307f };
             Vector2 cardSize = new Vector2(300f, 148f);
@@ -296,6 +363,7 @@ namespace BoomChain.View
 
             BuildPlayButton(_mainRoot);
             BuildDailyButton(_mainRoot);
+            BuildPuzzlesButton(_mainRoot);
 
             _howToButton = MakeButton(_mainRoot, "HowTo", "HOW TO PLAY", 38, new Vector2(-240f, -604f), new Vector2(460f, 162f),
                 BoomPalette.Rgb(28, 24, 78, 255), BoomPalette.Rgb(230, 236, 255, 255), null, null, true, new Vector2(24f, 0f));
@@ -307,7 +375,7 @@ namespace BoomChain.View
                 BoomPalette.Rgb(22, 18, 62, 255), BoomPalette.Rgb(206, 216, 250, 255), null, null, true, new Vector2(30f, 0f));
             AddButtonIcon(_profileButton, "ProfileIcon", ProcSprites.Star, BoomPalette.Gold, new Vector2(-276f, 0f), 34f);
 
-            Text tipLine = UiKit.NewText(_mainRoot, "MenuTipLine", "3 daily tries  •  18 achievements  •  6 themes  •  plays offline", 26, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.84f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            Text tipLine = UiKit.NewText(_mainRoot, "MenuTipLine", "3 daily tries  •  12 puzzles  •  10 ranks  •  plays offline", 26, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.84f), TextAnchor.MiddleCenter, FontStyle.Bold);
             tipLine.rectTransform.PlaceInCenter(new Vector2(0f, -870f), new Vector2(940f, 34f));
 
             Text footer = UiKit.NewText(_mainRoot, "MenuFooter", "CHAINOKU   •   ALPHA BUILD", 23, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.65f), TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -337,27 +405,54 @@ namespace BoomChain.View
 
         private void BuildDailyButton(RectTransform parent)
         {
-            Vector2 pos = new Vector2(0f, -420f);
-            Vector2 size = new Vector2(940f, 186f);
+            Vector2 pos = new Vector2(-240f, -420f);
+            Vector2 size = new Vector2(460f, 186f);
             Image shadow = UiKit.NewImage(parent, "DailyButtonShadow", ProcSprites.Shadow, UiStyle.ShadowColor(0.52f), true);
-            shadow.rectTransform.PlaceInCenter(pos + new Vector2(0f, -12f), size + new Vector2(76f, 76f));
+            shadow.rectTransform.PlaceInCenter(pos + new Vector2(0f, -12f), size + new Vector2(66f, 66f));
             Image bg = UiKit.NewImage(parent, "DailyButton", ProcSprites.RoundedRectGradient, BoomPalette.Rgb(24, 22, 74, 255), true);
             bg.rectTransform.PlaceInCenter(pos, size);
             UiStyle.GlossAndOutline(bg, size, BoomPalette.WithAlpha(Color.Lerp(BoomPalette.Gold, BoomPalette.NeonCyan, 0.30f), 0.56f), 0.08f);
             Image accent = UiKit.NewImage(bg.transform, "DailyAccent", ProcSprites.RoundedRect, BoomPalette.Gold, true);
-            accent.rectTransform.PlaceInCenter(new Vector2(-454f, 0f), new Vector2(10f, 122f));
-            Image gemGlow = UiKit.NewImage(bg.transform, "DailyGemGlow", ProcSprites.Glow, BoomPalette.WithAlpha(BoomPalette.Gold, 0.36f));
-            gemGlow.rectTransform.PlaceInCenter(new Vector2(-386f, 0f), new Vector2(178f, 178f));
+            accent.rectTransform.PlaceInCenter(new Vector2(-222f, 0f), new Vector2(8f, 128f));
+            Image gemGlow = UiKit.NewImage(bg.transform, "DailyGemGlow", ProcSprites.Glow, BoomPalette.WithAlpha(BoomPalette.Gold, 0.30f));
+            gemGlow.rectTransform.PlaceInCenter(new Vector2(-176f, 52f), new Vector2(94f, 94f));
             Image gem = UiKit.NewImage(bg.transform, "DailyGem", ProcSprites.Hex, BoomPalette.Tile2Warm);
-            gem.rectTransform.PlaceInCenter(new Vector2(-386f, 0f), new Vector2(84f, 84f));
+            gem.rectTransform.PlaceInCenter(new Vector2(-176f, 52f), new Vector2(54f, 54f));
             Image gemStar = UiKit.NewImage(bg.transform, "DailyGemStar", ProcSprites.Star, BoomPalette.Rgb(255, 246, 218, 240));
-            gemStar.rectTransform.PlaceInCenter(new Vector2(-386f, 0f), new Vector2(40f, 40f));
-            Text title = UiKit.NewText(bg.transform, "DailyButtonText", "DAILY CHALLENGE", 46, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
-            title.rectTransform.PlaceInCenter(new Vector2(34f, 36f), new Vector2(780f, 58f));
-            UiStyle.TextShadow(title, new Vector2(2f, -3f), 0.42f);
-            _dailyInfo = UiKit.NewText(bg.transform, "DailyInfoText", "", 27, BoomPalette.Rgb(208, 220, 255, 255), TextAnchor.MiddleCenter);
-            _dailyInfo.rectTransform.PlaceInCenter(new Vector2(34f, -30f), new Vector2(800f, 42f));
+            gemStar.rectTransform.PlaceInCenter(new Vector2(-176f, 52f), new Vector2(24f, 24f));
+            Text title = UiKit.NewText(bg.transform, "DailyButtonText", "DAILY CHALLENGE", 32, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            title.rectTransform.PlaceInCenter(new Vector2(16f, 48f), new Vector2(408f, 46f));
+            UiStyle.TextShadow(title, new Vector2(1.5f, -2.5f), 0.42f);
+            _dailyInfo = UiKit.NewText(bg.transform, "DailyInfoText", "", 25, BoomPalette.Rgb(224, 234, 255, 255), TextAnchor.MiddleCenter, FontStyle.Bold);
+            _dailyInfo.rectTransform.PlaceInCenter(new Vector2(0f, 2f), new Vector2(420f, 34f));
+            _dailyInfo2 = UiKit.NewText(bg.transform, "DailyInfoText2", "", 22, BoomPalette.Rgb(176, 194, 236, 255), TextAnchor.MiddleCenter);
+            _dailyInfo2.rectTransform.PlaceInCenter(new Vector2(0f, -36f), new Vector2(420f, 30f));
             _dailyButton = new BoomHud.HudButton { Rect = bg.rectTransform, Background = bg, Label = title };
+        }
+
+        private void BuildPuzzlesButton(RectTransform parent)
+        {
+            Vector2 pos = new Vector2(240f, -420f);
+            Vector2 size = new Vector2(460f, 186f);
+            Image shadow = UiKit.NewImage(parent, "PuzzlesButtonShadow", ProcSprites.Shadow, UiStyle.ShadowColor(0.52f), true);
+            shadow.rectTransform.PlaceInCenter(pos + new Vector2(0f, -12f), size + new Vector2(66f, 66f));
+            Image bg = UiKit.NewImage(parent, "PuzzlesButtonBg", ProcSprites.RoundedRectGradient, BoomPalette.Rgb(22, 20, 76, 255), true);
+            bg.rectTransform.PlaceInCenter(pos, size);
+            UiStyle.GlossAndOutline(bg, size, BoomPalette.WithAlpha(Color.Lerp(BoomPalette.NeonCyan, BoomPalette.NeonViolet, 0.40f), 0.62f), 0.08f);
+            Image accent = UiKit.NewImage(bg.transform, "PuzzlesAccent", ProcSprites.RoundedRect, BoomPalette.NeonCyan, true);
+            accent.rectTransform.PlaceInCenter(new Vector2(-222f, 0f), new Vector2(8f, 128f));
+            Image starGlow = UiKit.NewImage(bg.transform, "PuzzlesStarGlow", ProcSprites.Glow, BoomPalette.WithAlpha(BoomPalette.NeonCyan, 0.36f));
+            starGlow.rectTransform.PlaceInCenter(new Vector2(-176f, 52f), new Vector2(94f, 94f));
+            Image star = UiKit.NewImage(bg.transform, "PuzzlesStar", ProcSprites.Star, BoomPalette.NeonCyan);
+            star.rectTransform.PlaceInCenter(new Vector2(-176f, 52f), new Vector2(50f, 50f));
+            Text title = UiKit.NewText(bg.transform, "PuzzlesButtonText", "PUZZLES", 32, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            title.rectTransform.PlaceInCenter(new Vector2(16f, 48f), new Vector2(408f, 46f));
+            UiStyle.TextShadow(title, new Vector2(1.5f, -2.5f), 0.42f);
+            _puzzleInfo = UiKit.NewText(bg.transform, "PuzzleInfoText", "", 25, BoomPalette.Rgb(224, 244, 255, 255), TextAnchor.MiddleCenter, FontStyle.Bold);
+            _puzzleInfo.rectTransform.PlaceInCenter(new Vector2(0f, 2f), new Vector2(420f, 34f));
+            _puzzleInfo2 = UiKit.NewText(bg.transform, "PuzzleInfoText2", "", 22, BoomPalette.Rgb(176, 194, 236, 255), TextAnchor.MiddleCenter);
+            _puzzleInfo2.rectTransform.PlaceInCenter(new Vector2(0f, -36f), new Vector2(420f, 30f));
+            _puzzlesButton = new BoomHud.HudButton { Rect = bg.rectTransform, Background = bg, Label = title };
         }
 
         private void BuildPlayButton(RectTransform parent)
@@ -535,13 +630,13 @@ namespace BoomChain.View
 
             _resetButton = MakeButton(_settingsCard, "ResetProgress", "RESET PROGRESS", 40, new Vector2(0f, -208f), new Vector2(820f, 124f),
                 BoomPalette.Rgb(100, 38, 58, 255), BoomPalette.Rgb(255, 208, 204, 255));
-            Text resetNote = UiKit.NewText(_settingsCard, "SettingsResetNote", "Clears scores, achievements, streaks, stats and tips", 26, BoomPalette.TextCaption, TextAnchor.MiddleCenter);
+            Text resetNote = UiKit.NewText(_settingsCard, "SettingsResetNote", "Clears scores, stars, achievements, streaks and stats", 26, BoomPalette.TextCaption, TextAnchor.MiddleCenter);
             resetNote.rectTransform.PlaceInCenter(new Vector2(0f, -296f), new Vector2(860f, 36f));
 
             _settingsCloseButton = MakeButton(_settingsCard, "SettingsClose", "BACK", 46, new Vector2(0f, -394f), new Vector2(780f, 142f),
                 PrimaryBlue, PrimaryInk, new Vector2(0f, -11f), PrimaryShadow, true);
 
-            Text version = UiKit.NewText(_settingsCard, "SettingsVersion", "CHAINOKU   •   ALPHA 0.9", 26, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.70f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            Text version = UiKit.NewText(_settingsCard, "SettingsVersion", "CHAINOKU   •   ALPHA 0.10", 26, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.70f), TextAnchor.MiddleCenter, FontStyle.Bold);
             version.rectTransform.PlaceInCenter(new Vector2(0f, -500f), new Vector2(840f, 34f));
         }
 
@@ -659,8 +754,81 @@ namespace BoomChain.View
 
             _profileCloseButton = MakeButton(_profileCard, "ProfileClose", "BACK", 46, new Vector2(0f, -768f), new Vector2(680f, 144f),
                 PrimaryBlue, PrimaryInk, new Vector2(0f, -10f), PrimaryShadow, true);
-            Text foot = UiKit.NewText(_profileCard, "ProfileFoot", "Earn themes with Daily streaks and achievements", 23, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.80f), TextAnchor.MiddleCenter);
-            foot.rectTransform.PlaceInCenter(new Vector2(0f, -886f), new Vector2(960f, 30f));
+            _profileRank = UiKit.NewText(_profileCard, "ProfileRank", "", 26, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            _profileRank.rectTransform.PlaceInCenter(new Vector2(0f, -850f), new Vector2(1000f, 36f));
+            Text foot = UiKit.NewText(_profileCard, "ProfileFoot", "Earn themes with Daily streaks and achievements", 22, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.80f), TextAnchor.MiddleCenter);
+            foot.rectTransform.PlaceInCenter(new Vector2(0f, -886f), new Vector2(1000f, 28f));
+        }
+
+        // ------------------------------------------------------------------ puzzles page (12 star-rated boards)
+
+        private void BuildPuzzles()
+        {
+            _puzzlesRoot = UiKit.Rect("PuzzlesRoot", _root).AnchorStretch();
+            _puzzlesGroup = _puzzlesRoot.gameObject.AddComponent<CanvasGroup>();
+            Image dim = UiKit.NewImage(_puzzlesRoot, "PuzzlesDim", null, DimColor);
+            dim.rectTransform.AnchorStretch();
+
+            _puzzlesCard = UiKit.Rect("PuzzlesCard", _puzzlesRoot);
+            _puzzlesCard.PlaceInCenter(Vector2.zero, new Vector2(1100f, 1840f));
+            BuildCardShell(_puzzlesCard, "Puzzles", new Vector2(1100f, 1840f));
+
+            Text title = UiKit.NewText(_puzzlesCard, "PuzzlesTitle", "PUZZLES", 66, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            title.rectTransform.PlaceInCenter(new Vector2(0f, 846f), new Vector2(800f, 92f));
+            UiStyle.TextShadow(title, new Vector2(0f, -5f), 0.5f);
+            UiStyle.Divider(_puzzlesCard, "PuzzlesTitleDivider", new Vector2(0f, 790f), 330f, BoomPalette.WithAlpha(BoomPalette.Gold, 0.42f));
+            Text sub = UiKit.NewText(_puzzlesCard, "PuzzlesSub", "CLEAR A PUZZLE TO UNLOCK THE NEXT  •  EARN UP TO 36 STARS", 24, BoomPalette.TextCaption, TextAnchor.MiddleCenter, FontStyle.Bold);
+            sub.rectTransform.PlaceInCenter(new Vector2(0f, 738f), new Vector2(1020f, 36f));
+
+            float[] xs = { -344f, 0f, 344f };
+            float[] ys = { 566f, 288f, 10f, -268f };
+            for (int i = 0; i < PuzzleMode.Count; i++)
+            {
+                float x = xs[i % 3];
+                float y = ys[i / 3];
+                Vector2 chipSize = new Vector2(320f, 246f);
+                Image shadow = UiKit.NewImage(_puzzlesCard, "PuzzleChipShadow" + i, ProcSprites.Shadow, UiStyle.ShadowColor(0.42f), true);
+                shadow.rectTransform.PlaceInCenter(new Vector2(x, y - 8f), new Vector2(366f, 292f));
+                Image bg = UiKit.NewImage(_puzzlesCard, "PuzzleChip" + i, ProcSprites.RoundedRectGradient, BoomPalette.Rgb(28, 24, 78, 244), true);
+                bg.rectTransform.PlaceInCenter(new Vector2(x, y), chipSize);
+                UiStyle.GlossAndOutline(bg, chipSize, BoomPalette.WithAlpha(BoomPalette.TextMain, 0.16f), 0.06f);
+
+                Text num = UiKit.NewText(bg.transform, "PuzzleNum" + i, (i + 1).ToString("00"), 56, BoomPalette.Rgb(232, 238, 255, 255), TextAnchor.MiddleCenter, FontStyle.Bold);
+                num.rectTransform.PlaceInCenter(new Vector2(0f, 58f), new Vector2(290f, 70f));
+                for (int s = 0; s < 3; s++)
+                {
+                    Image star = UiKit.NewImage(bg.transform, "PuzzleChipStar" + i + "_" + s, ProcSprites.Star, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.28f));
+                    star.rectTransform.PlaceInCenter(new Vector2((s - 1) * 66f, -4f), new Vector2(58f, 58f));
+                    _puzzleChipStars[i, s] = star;
+                }
+                Text info = UiKit.NewText(bg.transform, "PuzzleChipInfo" + i, "LOCKED", 22, BoomPalette.TextCaption, TextAnchor.MiddleCenter, FontStyle.Bold);
+                info.rectTransform.PlaceInCenter(new Vector2(0f, -82f), new Vector2(290f, 30f));
+                _puzzleChipInfo[i] = info;
+
+                Image ring = UiKit.NewImage(_puzzlesCard, "PuzzleChipRing" + i, ProcSprites.RoundedRectOutline, BoomPalette.Gold, true);
+                ring.rectTransform.PlaceInCenter(new Vector2(x, y), new Vector2(330f, 256f));
+                ring.gameObject.SetActive(false);
+                _puzzleChipRings[i] = ring;
+                _puzzleChips[i] = new BoomHud.HudButton { Rect = bg.rectTransform, Background = bg, Label = num };
+            }
+
+            // Total stars plate under the grid.
+            Image plate = UiKit.NewImage(_puzzlesCard, "PuzzleSummaryPlate", ProcSprites.RoundedRectGradient, BoomPalette.Rgb(20, 16, 58, 232), true);
+            plate.rectTransform.PlaceInCenter(new Vector2(0f, -478f), new Vector2(960f, 108f));
+            UiStyle.GlossAndOutline(plate, new Vector2(960f, 108f), BoomPalette.WithAlpha(BoomPalette.Gold, 0.32f), 0.05f);
+            _puzzleSummary = UiKit.NewText(plate.transform, "PuzzleSummary", "TOTAL STARS  0 / 36", 30, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
+            _puzzleSummary.rectTransform.PlaceInCenter(new Vector2(0f, 22f), new Vector2(900f, 40f));
+            Image track = UiKit.NewImage(plate.transform, "PuzzleSummaryTrack", ProcSprites.RoundedRect, BoomPalette.Rgb(7, 6, 28, 232), true);
+            track.rectTransform.PlaceInCenter(new Vector2(0f, -18f), new Vector2(860f, 12f));
+            _puzzleSummaryFill = UiKit.NewImage(track.transform, "PuzzleSummaryFill", ProcSprites.RoundedRect, BoomPalette.Gold, true);
+            _puzzleSummaryFill.rectTransform.Place(new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(0f, 12f));
+
+            _puzzleNote = UiKit.NewText(_puzzlesCard, "PuzzleNote", "Tap an unlocked puzzle to play  •  each clear unlocks the next", 25, BoomPalette.Rgb(196, 212, 248, 255), TextAnchor.MiddleCenter, FontStyle.Bold);
+            _puzzleNote.rectTransform.PlaceInCenter(new Vector2(0f, -588f), new Vector2(1000f, 38f));
+            _puzzlesCloseButton = MakeButton(_puzzlesCard, "PuzzlesClose", "BACK", 46, new Vector2(0f, -716f), new Vector2(780f, 144f),
+                PrimaryBlue, PrimaryInk, new Vector2(0f, -10f), PrimaryShadow, true);
+            Text foot = UiKit.NewText(_puzzlesCard, "PuzzlesFoot", "3 STARS: CLEAR AT PAR  •  2 STARS: CLOSE  •  1 STAR: WITHIN BUDGET", 22, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.82f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            foot.rectTransform.PlaceInCenter(new Vector2(0f, -852f), new Vector2(1020f, 28f));
         }
 
         private static BoomHud.HudButton MakeButton(Transform parent, string name, string label, int fontSize, Vector2 position, Vector2 size,
@@ -734,6 +902,7 @@ namespace BoomChain.View
             _howToRoot.gameObject.SetActive(false);
             _settingsRoot.gameObject.SetActive(false);
             _profileRoot.gameObject.SetActive(false);
+            _puzzlesRoot.gameObject.SetActive(false);
             _mainGroup.alpha = 1f;
             Page = MenuPage.Main;
             ResetConfirm = false;
@@ -760,6 +929,7 @@ namespace BoomChain.View
             _howToRoot.gameObject.SetActive(false);
             _settingsRoot.gameObject.SetActive(false);
             _profileRoot.gameObject.SetActive(false);
+            _puzzlesRoot.gameObject.SetActive(false);
             _mainRoot.gameObject.SetActive(true);
             PlayPageIn(_mainGroup, null, 0.18f);
         }
@@ -770,6 +940,7 @@ namespace BoomChain.View
             Page = MenuPage.HowTo;
             _settingsRoot.gameObject.SetActive(false);
             _profileRoot.gameObject.SetActive(false);
+            _puzzlesRoot.gameObject.SetActive(false);
             _howToRoot.gameObject.SetActive(true);
             PlayPageIn(_howToGroup, _howToCard, 0.24f);
         }
@@ -782,6 +953,7 @@ namespace BoomChain.View
             SetResetConfirm(false);
             _howToRoot.gameObject.SetActive(false);
             _profileRoot.gameObject.SetActive(false);
+            _puzzlesRoot.gameObject.SetActive(false);
             _settingsRoot.gameObject.SetActive(true);
             PlayPageIn(_settingsGroup, _settingsCard, 0.24f);
         }
@@ -793,8 +965,21 @@ namespace BoomChain.View
             SetResetConfirm(false);
             _howToRoot.gameObject.SetActive(false);
             _settingsRoot.gameObject.SetActive(false);
+            _puzzlesRoot.gameObject.SetActive(false);
             _profileRoot.gameObject.SetActive(true);
             PlayPageIn(_profileGroup, _profileCard, 0.24f);
+        }
+
+        public void ShowPuzzles()
+        {
+            if (!Visible) return;
+            Page = MenuPage.Puzzles;
+            SetResetConfirm(false);
+            _howToRoot.gameObject.SetActive(false);
+            _settingsRoot.gameObject.SetActive(false);
+            _profileRoot.gameObject.SetActive(false);
+            _puzzlesRoot.gameObject.SetActive(true);
+            PlayPageIn(_puzzlesGroup, _puzzlesCard, 0.24f);
         }
 
         private void PlayPageIn(CanvasGroup group, RectTransform card, float duration)
@@ -858,15 +1043,86 @@ namespace BoomChain.View
             _effectsButton.Label.color = reduceFx ? BoomPalette.Gold : PrimaryInk;
         }
 
-        /// <summary>Sub-line of the DAILY CHALLENGE button (tries left / best / countdown).</summary>
-        public void SetDaily(string info)
+        /// <summary>Two lines of Daily Challenge status (status/streak + best).</summary>
+        public void SetDaily(string line1, string line2)
         {
-            if (_dailyInfo != null) _dailyInfo.text = info ?? string.Empty;
+            if (_dailyInfo != null) _dailyInfo.text = line1 ?? string.Empty;
+            if (_dailyInfo2 != null) _dailyInfo2.text = line2 ?? string.Empty;
         }
 
-        /// <summary>Refreshes the PROFILE page: 8 stat values, last-10 run scores, achievement bits and theme state.</summary>
-        public void SetProfile(string[] statValues, int[] recentScores, ulong achMask, int selectedTheme, ulong unlockedThemesMask, string themeNote)
+        /// <summary>Chain Rank pill: title ("CHAIN RANK • SPARK"), progress 0..1 and the next-target detail.</summary>
+        public void SetRank(string title, float progress, string detail)
         {
+            if (_rankTitle != null) _rankTitle.text = title ?? string.Empty;
+            if (_rankDetail != null) _rankDetail.text = detail ?? string.Empty;
+            if (_rankFill != null)
+            {
+                float p = Mathf.Clamp01(progress);
+                _rankFill.rectTransform.sizeDelta = new Vector2(620f * p, 12f);
+                _rankFill.enabled = p > 0.0005f;
+            }
+        }
+
+        /// <summary>Two lines on the PUZZLES button (stars total + next puzzle hint).</summary>
+        public void SetPuzzlesInfo(string line1, string line2)
+        {
+            if (_puzzleInfo != null) _puzzleInfo.text = line1 ?? string.Empty;
+            if (_puzzleInfo2 != null) _puzzleInfo2.text = line2 ?? string.Empty;
+        }
+
+        /// <summary>Refreshes the PUZZLES page: chip states (locked / open / cleared / mastered), stars and summary.</summary>
+        public void SetPuzzles(int[] stars, int totalStars)
+        {
+            int total = Mathf.Clamp(totalStars, 0, PuzzleMode.MaxStars);
+            for (int i = 0; i < PuzzleMode.Count; i++)
+            {
+                int best = stars != null && i < stars.Length ? Mathf.Clamp(stars[i], 0, PuzzleMode.MaxStarsPerPuzzle) : 0;
+                bool unlocked = PuzzleMode.IsUnlocked(i, stars);
+                bool mastered = unlocked && best >= PuzzleMode.MaxStarsPerPuzzle;
+                BoomHud.HudButton chip = _puzzleChips[i];
+                if (chip != null)
+                {
+                    if (chip.Background != null)
+                        chip.Background.color = !unlocked ? BoomPalette.Rgb(16, 13, 44, 238)
+                            : (mastered ? BoomPalette.Rgb(46, 34, 96, 248) : BoomPalette.Rgb(30, 26, 84, 248));
+                    if (chip.Label != null)
+                        chip.Label.color = !unlocked ? BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.42f)
+                            : (mastered ? BoomPalette.Gold : BoomPalette.Rgb(234, 240, 255, 255));
+                }
+                if (_puzzleChipInfo[i] != null)
+                {
+                    _puzzleChipInfo[i].text = !unlocked ? "LOCKED" : mastered ? "MASTERED" : (best > 0 ? "CLEARED" : "PLAY");
+                    _puzzleChipInfo[i].color = !unlocked ? BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.55f)
+                        : (mastered ? BoomPalette.Gold : (best > 0 ? BoomPalette.Rgb(190, 224, 255, 255) : BoomPalette.Rgb(222, 232, 255, 255)));
+                }
+                for (int s = 0; s < PuzzleMode.MaxStarsPerPuzzle; s++)
+                {
+                    Image star = _puzzleChipStars[i, s];
+                    if (star == null) continue;
+                    bool on = s < best;
+                    star.color = on ? BoomPalette.Gold : BoomPalette.WithAlpha(BoomPalette.TextCaption, unlocked ? 0.28f : 0.14f);
+                    star.rectTransform.localScale = Vector3.one * (on ? 1f : 0.82f);
+                }
+                if (_puzzleChipRings[i] != null) _puzzleChipRings[i].gameObject.SetActive(mastered);
+            }
+            if (_puzzleSummary != null) _puzzleSummary.text = "TOTAL STARS  " + total + " / " + PuzzleMode.MaxStars;
+            if (_puzzleSummaryFill != null)
+            {
+                float frac = (float)total / PuzzleMode.MaxStars;
+                _puzzleSummaryFill.rectTransform.sizeDelta = new Vector2(860f * frac, 12f);
+                _puzzleSummaryFill.enabled = total > 0;
+            }
+        }
+
+        public void SetPuzzleNote(string note)
+        {
+            if (_puzzleNote != null) _puzzleNote.text = note ?? string.Empty;
+        }
+
+        /// <summary>Refreshes the PROFILE page: 8 stat values, last-10 run scores, achievements, themes and the rank line.</summary>
+        public void SetProfile(string[] statValues, int[] recentScores, ulong achMask, int selectedTheme, ulong unlockedThemesMask, string themeNote, string rankLine = null)
+        {
+            if (_profileRank != null && rankLine != null) _profileRank.text = rankLine;
             for (int i = 0; i < _profileStats.Length; i++)
             {
                 if (_profileStats[i] == null) continue;
