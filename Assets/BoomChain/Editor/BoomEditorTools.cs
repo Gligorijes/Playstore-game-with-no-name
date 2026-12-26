@@ -103,6 +103,9 @@ namespace BoomChain.EditorTools
             PlayerSettings.companyName = "HexFlow";
             PlayerSettings.productName = "Chainoku";
             PlayerSettings.bundleVersion = VersionName;
+            // Our custom AndroidManifest declares UnityPlayerActivity as the launcher. GameActivity
+            // would disable that activity and leave the installed app with no enabled launcher icon.
+            PlayerSettings.Android.applicationEntry = AndroidApplicationEntry.Activity;
         }
 
         private static void ConfigureAndroid(bool appBundle)

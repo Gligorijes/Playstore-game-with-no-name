@@ -60,6 +60,12 @@ replay-a najboljeg lanca — preko svega iz alpha 0.8 (galaktički neon reskin).
    se vraća na sistemsko podešavanje.
 7. **Verzija i testovi** — `0.9.0` (versionCode 9), EditMode **29/29**, PlayMode **23/23**;
    layout test sada proverava i nove Settings redove i Highlight end-card.
+8. **Ispravka Android launcher-a** — `PlayerSettings.Android.applicationEntry` je vraćen na
+   `Activity` i `UnityPlayerActivity` u custom manifestu ima `android:enabled="true"` +
+   `exported="true"`. Ranije je `GameActivity` režim (uz custom manifest koji deklariše
+   `UnityPlayerActivity`) ostavljao launcher activity sa `enabled=false`, pa se APK instalirao ali
+   se aplikacija nije pojavljivala u drawer-u / na home ekranu (nije bilo ikone). Sada je
+   `launchable-activity` `com.unity3d.player.UnityPlayerActivity` i `enabled=true`.
 
 ## Šta je novo u alpha 0.8 (galaktički neon reskin)
 
@@ -479,6 +485,8 @@ polja privremeno sakriju HUD dugmad.
 - `Chainoku.apk` manifest proveren `aapt2`: `com.hexflow.chainoku`, versionName **0.9.0**,
   versionCode **9**, targetSdk 36, native-code `arm64-v8a` + `armeabi-v7a`, dozvole samo `VIBRATE`
   (+ interni `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`), label `Chainoku`; **nema INTERNET dozvole**.
+  `aapt2 dump xmltree` potvrđuje `UnityPlayerActivity` sa `enabled=true`, `exported=true` i
+  MAIN/LAUNCHER intent-filterom.
 - Safe-area sidrenje je provereno na desktopu i u PlayMode layout testu (gde je safe area = ceo
   ekran); pravi notch/gesture-bar test tek sledi na telefonu. LITE perzistencija (`Chainoku.ReduceFx`)
   radi kao i ostale opcije preko `PlayerPrefs`; u batch testovima `SaveEnabled=false`.
