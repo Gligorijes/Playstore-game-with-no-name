@@ -1,0 +1,30 @@
+# Unity generated folders
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+.utmp/
+.vs/
+.idea/
+
+# IDE / build files
+*.csproj
+*.sln
+*.suo
+*.user
+*.userprefs
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+sysinfo.txt
+crashlytics-build.properties
+
+# Built players: the Windows build ships as Build/Chainoku-0.8.0-Windows.zip;
+# the Android APK for testers is tracked, the debug-signed AAB is not.
+Build/Windows/
+Build/Android/*.aab

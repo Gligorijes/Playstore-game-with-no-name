@@ -1,0 +1,17 @@
+{
+    "name": "BoomChain.View",
+    "rootNamespace": "BoomChain.View",
+    "references": [
+        "BoomChain.Logic",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,282 @@
+using System;
+using System.Globalization;
+using System.Text;
+
+namespace BoomChain.Logic
+{
+    /// <summary>
+    /// Date-seeded Daily Challenge rules (pure logic, no Unity time): same local calendar day ->
+    /// same board sequence on every device, 3 tries per day, consecutive-day streak with a one-day
+    /// grace (playing today keeps yesterday's streak alive). Scoring/attempts live in BoomApp.
+    /// </summary>
+    public static class DailyChallenge
+    {
+        public const int MaxAttempts = 3;
+
+        /// <summary>Calendar key yyyyMMdd in local time (e.g. 20261225).</summary>
+        public static int DateKey(DateTime localDate)
+        {
+            return localDate.Year * 10000 + localDate.Month * 100 + localDate.Day;
+        }
+
+        public static int PrevDateKey(int dateKey)
+        {
+            DateTime day = FromKey(dateKey);
+            return DateKey(day.AddDays(-1));
+        }
+
+        public static int NextDateKey(int dateKey)
+        {
+            DateTime day = FromKey(dateKey);
+            return DateKey(day.AddDays(1));
+        }
+
+        private static DateTime FromKey(int dateKey)
+        {
+            int year = dateKey / 10000;
+            int month = (dateKey / 100) % 100;
+            int day = dateKey % 100;
+            if (month < 1 || month > 12 || day < 1 || day > 31) return new DateTime(2000, 1, 1);
+            if (day > DateTime.DaysInMonth(Math.Max(1, year), month)) day = DateTime.DaysInMonth(Math.Max(1, year), month);
+            return new DateTime(Math.Max(1, year), month, day);
+        }
+
+        /// <summary>Deterministic run seed for the day (FNV-1a 64 + SplitMix finalizer; invariant across platforms).</summary>
+        public static ulong SeedFor(int dateKey)
+        {
+            ulong h = 14695981039346656037UL;
+            string tag = "chainoku-daily-" + dateKey.ToString(CultureInfo.InvariantCulture);
+            for (int i = 0; i < tag.Length; i++)
+            {
+                h ^= tag[i];
+                h *= 1099511628211UL;
+            }
+            unchecked
+            {
+                h ^= h >> 30;
+                h *= 0xBF58476D1CE4E5B9UL;
+                h ^= h >> 27;
+                h *= 0x94D049BB133111EBUL;
+                h ^= h >> 31;
+            }
+            return h;
+        }
+
+        private static readonly string[] MonthNames =
+        {
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
+        };
+
+        public static string ShortDate(int dateKey)
+        {
+            int month = (dateKey / 100) % 100;
+            int day = dateKey % 100;
+            if (month < 1 || month > 12) return dateKey.ToString(CultureInfo.InvariantCulture);
+            return MonthNames[month - 1] + " " + day.ToString(CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
+        /// Counts one finished Daily attempt for `todayKey`: the first finished attempt of a day
+        /// updates the streak (yesterday -> +1, gap or first ever -> 1). Later same-day attempts
+        /// leave the streak alone. Also maintains the lifetime best streak.
+        /// </summary>
+        public static void RegisterCompleted(int todayKey, ref int streak, ref int lastCountedKey, ref int bestStreak)
+        {
+            if (lastCountedKey == todayKey) return;
+            if (lastCountedKey == PrevDateKey(todayKey)) streak = Math.Max(0, streak) + 1;
+            else streak = 1;
+            lastCountedKey = todayKey;
+            if (streak > bestStreak) bestStreak = streak;
+        }
+
+        /// <summary>Streak shown to the player: still alive today and tomorrow (one-day grace), else 0.</summary>
+        public static int AliveStreak(int todayKey, int streak, int lastCountedKey)
+        {
+            if (lastCountedKey == todayKey || lastCountedKey == PrevDateKey(todayKey)) return Math.Max(0, streak);
+            return 0;
+        }
+
+        /// <summary>Wordle-style result text (no board spoilers) for the share sheet.</summary>
+        public static string ShareText(int dateKey, int score, int levelReached, int bestChain, int attemptsUsed, int aliveStreak)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("Chainoku Daily \u2022 ").Append(ShortDate(dateKey)).Append('\n');
+            sb.Append("Score ").Append(Math.Max(0, score).ToString("N0", CultureInfo.InvariantCulture));
+            sb.Append(" \u2022 Level ").Append(Math.Max(1, levelReached));
+            sb.Append(" \u2022 Best chain \u00D7").Append(Math.Max(0, bestChain)).Append('\n');
+            sb.Append("Tries used: ").Append(Math.Min(Math.Max(attemptsUsed, 1), MaxAttempts)).Append("/").Append(MaxAttempts);
+            if (aliveStreak > 0) sb.Append(" \u2022 Daily streak ").Append(aliveStreak);
+            sb.Append("\nCan you beat today's Chainoku Daily?");
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>Plain-text share message for a finished endless or tutorial run.</summary>
+    public static class RunShare
+    {
+        public static string Text(int score, int levelReached, int boardsCleared, int bestChain)
+        {
+            StringBuilder sb = new StringBuilder();
+            sb.Append("I scored ").Append(Math.Max(0, score).ToString("N0", CultureInfo.InvariantCulture)).Append(" in Chainoku!\n");
+            sb.Append("Level ").Append(Math.Max(1, levelReached));
+            sb.Append(" \u2022 ").Append(Math.Max(0, boardsCleared)).Append(Math.Max(0, boardsCleared) == 1 ? " board" : " boards").Append(" cleared");
+            if (bestChain > 0) sb.Append(" \u2022 Best chain \u00D7").Append(bestChain);
+            sb.Append("\nHow long can you keep the chain going? #Chainoku");
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// Pure unlock rules for the cosmetic colour themes (the actual colours live in BoomChain.View).
+    /// Unlocks are permanent and based on lifetime bests: 2/3/7/14-day Daily streaks open
+    /// SUNSET / OCEAN / FOREST / ROYAL, and 8 achievements open NEON. MIDNIGHT is always available.
+    /// </summary>
+    public static class BoomThemeRules
+    {
+        public const int Count = 6;
+        public const int DefaultTheme = 0;
+        public const int NeonTheme = 3;
+        public const int NeonAchievementsNeeded = 8;
+
+        public static readonly string[] Names = { "MIDNIGHT", "SUNSET", "OCEAN", "NEON", "FOREST", "ROYAL" };
+        public static readonly string[] UnlockTexts =
+        {
+            "Unlocked from the start", "Reach a 2-day Daily streak", "Reach a 3-day Daily streak",
+            "Unlock 8 achievements", "Reach a 7-day Daily streak", "Reach a 14-day Daily streak"
+        };
+        private static readonly int[] DailyNeeded = { 0, 2, 3, 0, 7, 14 };
+        private static readonly int[] AchievementsNeeded = { 0, 0, 0, NeonAchievementsNeeded, 0, 0 };
+
+        public static int RequiredDailyStreak(int index)
+        {
+            return index >= 0 && index < Count ? DailyNeeded[index] : 0;
+        }
+
+        public static int RequiredAchievements(int index)
+        {
+            return index >= 0 && index < Count ? AchievementsNeeded[index] : 0;
+        }
+
+        public static bool IsUnlocked(int index, int lifetimeDailyBestStreak, int achievementsUnlocked)
+        {
+            if (index < 0 || index >= Count) return false;
+            if (DailyNeeded[index] > 0 && lifetimeDailyBestStreak < DailyNeeded[index]) return false;
+            if (AchievementsNeeded[index] > 0 && achievementsUnlocked < AchievementsNeeded[index]) return false;
+            return true;
+        }
+
+        /// <summary>Bit i set = theme i is unlocked by the lifetime bests.</summary>
+        public static ulong UnlockedMask(int lifetimeDailyBestStreak, int achievementsUnlocked)
+        {
+            ulong mask = 0;
+            for (int i = 0; i < Count; i++)
+            {
+                if (IsUnlocked(i, lifetimeDailyBestStreak, achievementsUnlocked)) mask |= 1UL << i;
+            }
+            return mask;
+        }
+
+        public static bool IsUnlocked(int index, ulong unlockedMask)
+        {
+            return index >= 0 && index < Count && (unlockedMask & (1UL << index)) != 0;
+        }
+    }
+
+    public sealed class AchievementDef
+    {
+        public readonly string Id;
+        public readonly string Title;
+        public readonly string Desc;
+
+        public AchievementDef(string id, string title, string desc)
+        {
+            Id = id;
+            Title = title;
+            Desc = desc;
+        }
+    }
+
+    /// <summary>
+    /// 18 lifetime achievements stored as bits of one ulong. Evaluation is pure: the app keeps the
+    /// persisted stat counters, calls Evaluate after every meaningful event and toasts new bits.
+    /// </summary>
+    public static class BoomAchievements
+    {
+        public const int Count = 18;
+
+        /// <summary>Lifetime counters (persisted by the app; zeros = fresh profile).</summary>
+        public sealed class Stats
+        {
+            public int BestScore;
+            public int BestLevel;
+            public int Games;
+            public int BoardsCleared;
+            public int BestChain;
+            public int BestStreak;
+            public int CleanBoards;         // cleared without a hint and without a rescue on that board
+            public int BestLevelNoRescue;   // highest level reached in a run that used no rescue
+            public int DailyFinished;       // finished Daily Challenge attempts
+            public int DailyBestStreak;     // lifetime best consecutive-day Daily streak
+        }
+
+        public static readonly AchievementDef[] All =
+        {
+            new AchievementDef("first_clear", "FIRST CLEAR", "Clear your first board"),
+            new AchievementDef("chain_5", "CHAIN \u00D75", "Burst 5 gems with one tap"),
+            new AchievementDef("chain_10", "CHAIN \u00D710", "Burst 10 gems with one tap"),
+            new AchievementDef("chain_15", "CHAIN \u00D715", "Burst 15 gems with one tap"),
+            new AchievementDef("chain_20", "MEGA CHAIN \u00D720", "Burst 20 gems with one tap"),
+            new AchievementDef("level_5", "LEVEL 5", "Reach level 5"),
+            new AchievementDef("level_10", "LEVEL 10", "Reach level 10"),
+            new AchievementDef("level_15", "LEVEL 15", "Reach level 15"),
+            new AchievementDef("level_20", "LEVEL 20", "Reach level 20"),
+            new AchievementDef("score_10k", "SCORE 10K", "Score 10,000 in one run"),
+            new AchievementDef("score_50k", "SCORE 50K", "Score 50,000 in one run"),
+            new AchievementDef("streak_3", "STREAK \u00D73", "Clear 3 boards in a row"),
+            new AchievementDef("streak_5", "STREAK \u00D75", "Clear 5 boards in a row"),
+            new AchievementDef("clean_5", "CLEAN SWEEP", "Clear 5 boards with no hint and no rescue"),
+            new AchievementDef("untouched_5", "UNTOUCHED", "Reach level 5 in a run with no rescue"),
+            new AchievementDef("daily_1", "DAILY PLAYER", "Finish a Daily Challenge"),
+            new AchievementDef("daily_streak_3", "DAILY STREAK 3", "Play the Daily Challenge 3 days in a row"),
+            new AchievementDef("daily_streak_7", "DAILY STREAK 7", "Play the Daily Challenge 7 days in a row")
+        };
+
+        /// <summary>Returns the unlocked mask extended with every achievement whose condition is met.</summary>
+        public static ulong Evaluate(Stats s, ulong unlocked)
+        {
+            if (s == null) return unlocked;
+            ulong result = unlocked;
+            if (s.BoardsCleared >= 1) result |= 1UL << 0;
+            if (s.BestChain >= 5) result |= 1UL << 1;
+            if (s.BestChain >= 10) result |= 1UL << 2;
+            if (s.BestChain >= 15) result |= 1UL << 3;
+            if (s.BestChain >= 20) result |= 1UL << 4;
+            if (s.BestLevel >= 5) result |= 1UL << 5;
+            if (s.BestLevel >= 10) result |= 1UL << 6;
+            if (s.BestLevel >= 15) result |= 1UL << 7;
+            if (s.BestLevel >= 20) result |= 1UL << 8;
+            if (s.BestScore >= 10000) result |= 1UL << 9;
+            if (s.BestScore >= 50000) result |= 1UL << 10;
+            if (s.BestStreak >= 3) result |= 1UL << 11;
+            if (s.BestStreak >= 5) result |= 1UL << 12;
+            if (s.CleanBoards >= 5) result |= 1UL << 13;
+            if (s.BestLevelNoRescue >= 5) result |= 1UL << 14;
+            if (s.DailyFinished >= 1) result |= 1UL << 15;
+            if (s.DailyBestStreak >= 3) result |= 1UL << 16;
+            if (s.DailyBestStreak >= 7) result |= 1UL << 17;
+            return result;
+        }
+
+        public static int CountUnlocked(ulong mask)
+        {
+            int n = 0;
+            for (int i = 0; i < Count; i++) if ((mask & (1UL << i)) != 0) n++;
+            return n;
+        }
+
+        public static bool IsUnlocked(ulong mask, int index)
+        {
+            return index >= 0 && index < Count && (mask & (1UL << index)) != 0;
+        }
+    }
+}

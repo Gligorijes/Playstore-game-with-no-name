@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chainoku — Galactic Neon Chain Puzzle</title>
+<style>
+  :root {
+    --bg: #0a0620;
+    --panel: #15103a;
+    --line: rgba(122, 170, 255, .28);
+    --ink: #eef2ff;
+    --muted: #a9b6ea;
+    --cyan: #33e6ff;
+    --pink: #ff3d94;
+    --gold: #ffdb73;
+    --violet: #8a7bff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    font-family: "Segoe UI", Roboto, Arial, sans-serif;
+    background:
+      radial-gradient(900px 500px at 15% 0%, rgba(51, 230, 255, .18), transparent 60%),
+      radial-gradient(900px 600px at 85% 15%, rgba(255, 61, 148, .22), transparent 60%),
+      radial-gradient(900px 700px at 50% 100%, rgba(138, 123, 255, .22), transparent 65%),
+      var(--bg);
+    min-height: 100vh;
+  }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 42px 20px 64px; }
+  header { text-align: center; }
+  .kicker {
+    color: var(--cyan); letter-spacing: .28em; font-size: 12px; font-weight: 800;
+    text-transform: uppercase; margin-bottom: 10px;
+  }
+  h1 {
+    margin: 0; font-size: clamp(38px, 7vw, 68px); letter-spacing: 2px; line-height: 1;
+    background: linear-gradient(90deg, var(--gold), #fff 45%, var(--cyan));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub { color: var(--muted); font-size: 17px; margin: 14px auto 0; max-width: 640px; line-height: 1.55; }
+  .pills { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 24px 0 8px; }
+  .pill {
+    border: 1px solid var(--line); background: rgba(21, 16, 58, .72); color: var(--ink);
+    border-radius: 999px; padding: 8px 14px; font-size: 13px; font-weight: 700;
+  }
+  .buttons { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; margin: 28px 0 6px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 10px; text-decoration: none;
+    padding: 16px 24px; border-radius: 16px; font-weight: 800; font-size: 16px;
+    border: 1px solid rgba(255, 255, 255, .28); color: #fff;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, .38);
+  }
+  .btn.primary { background: linear-gradient(180deg, #6a63ff, #4a44ec); }
+  .btn.dark { background: linear-gradient(180deg, #241c5c, #1a1446); }
+  .btn:hover { filter: brightness(1.08); }
+  .note { color: var(--muted); font-size: 13px; text-align: center; margin-top: 10px; }
+  h2 { text-align: center; margin: 56px 0 20px; font-size: 24px; letter-spacing: 1px; }
+  .gallery {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 22px;
+  }
+  figure {
+    margin: 0; background: rgba(21, 16, 58, .72); border: 1px solid var(--line);
+    border-radius: 22px; padding: 14px; box-shadow: 0 18px 44px rgba(0, 0, 0, .35);
+  }
+  figure img { width: 100%; display: block; border-radius: 14px; border: 1px solid rgba(255, 255, 255, .10); }
+  figcaption { text-align: center; color: var(--muted); font-size: 13px; padding-top: 10px; font-weight: 700; letter-spacing: .06em; }
+  .features {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin-top: 18px;
+  }
+  .card {
+    background: rgba(21, 16, 58, .72); border: 1px solid var(--line); border-radius: 18px; padding: 18px 18px 16px;
+  }
+  .card b { display: block; margin-bottom: 6px; color: var(--gold); font-size: 15px; }
+  .card span { color: var(--muted); font-size: 14px; line-height: 1.5; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; margin-top: 54px; line-height: 1.7; }
+  footer a { color: var(--cyan); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="kicker">Alpha 0.8 · Galactic Neon Reskin</div>
+    <h1>CHAINOKU</h1>
+    <p class="sub">Tap-only endless hex puzzle sa lančanim reakcijama. Jedan tap spušta broj, a kad gem pukne — lanac se sam širi tablom. Sada u galaktičkom neon izdanju: nebula, zvezde, orbite i kristali koji sijaju.</p>
+    <div class="pills">
+      <span class="pill">🎮 Tap-only hex chain puzzle</span>
+      <span class="pill">🌌 Galactic neon look</span>
+      <span class="pill">📶 Plays offline</span>
+      <span class="pill">🗓️ Daily Challenge</span>
+      <span class="pill">🏆 18 achievements · 6 themes</span>
+    </div>
+    <div class="buttons">
+      <a class="btn primary" href="https://github.com/Gligorijes/Playstore-game-with-no-name/raw/main/Build/Android/Chainoku.apk">⬇ Android APK (35.9 MB)</a>
+      <a class="btn dark" href="https://github.com/Gligorijes/Playstore-game-with-no-name/raw/main/Build/Chainoku-0.8.0-Windows.zip">⬇ Windows build (31.5 MB)</a>
+      <a class="btn dark" href="https://github.com/Gligorijes/Playstore-game-with-no-name">Source &amp; README</a>
+    </div>
+    <div class="note">APK je debug-potpisan za testiranje (Android 7.1+). Ime „Chainoku“ je zasad radno — konačno ime se bira kasnije.</div>
+  </header>
+
+  <h2>SCREENSHOTS</h2>
+  <div class="gallery">
+    <figure><a href="screenshots/menu.png"><img src="screenshots/menu.png" alt="Glavni meni"></a><figcaption>GLAVNI MENI</figcaption></figure>
+    <figure><a href="screenshots/tutorial.png"><img src="screenshots/tutorial.png" alt="Tutorijal"></a><figcaption>TUTORIJAL</figcaption></figure>
+    <figure><a href="screenshots/gameplay.png"><img src="screenshots/gameplay.png" alt="Partija"></a><figcaption>PARTIJA</figcaption></figure>
+    <figure><a href="screenshots/clear.png"><img src="screenshots/clear.png" alt="Lanac i burst"></a><figcaption>LANAC I BURST</figcaption></figure>
+    <figure><a href="screenshots/profile.png"><img src="screenshots/profile.png" alt="Profil"></a><figcaption>PROFIL I TEME</figcaption></figure>
+    <figure><a href="screenshots/gameover.png"><img src="screenshots/gameover.png" alt="Game Over"></a><figcaption>GAME OVER</figcaption></figure>
+  </div>
+
+  <h2>ŠTA JE UNUTRA</h2>
+  <div class="features">
+    <div class="card"><b>Lančane reakcije</b><span>Tap smanji broj gema za 1. Na 0 gem pukne i udari svakog suseda; susedi koji padnu na 0 pucaju dalje — jedan tap može da očisti 19 ili 30+ gemova.</span></div>
+    <div class="card"><b>Veliki touch targeti</b><span>Svi tasteri su krupni i raspoređeni za igranje jednim palcem: PLAY, DAILY, HINT, NEW RUN, zoom i pauza.</span></div>
+    <div class="card"><b>Daily Challenge</b><span>Isti datumski seed za sve, 3 pokušaja dnevno, dnevni streak i Wordle-stil deljenje rezultata bez spojlera.</span></div>
+    <div class="card"><b>6 tema i 18 dostignuća</b><span>MIDNIGHT, SUNSET, OCEAN, NEON, FOREST i ROYAL; tema se otključava daily streak-om ili dostignućima.</span></div>
+    <div class="card"><b>Galaktički neon reskin</b><span>Nebula pozadina, zvezdano polje, orbit prstenovi sa planetama, kristalni gemovi sa halo sjajem i neonski prstenovi + zvezdana prašina pri burstu.</span></div>
+    <div class="card"><b>Offline i bez reklama</b><span>Nema INTERNET dozvole, nema naloga, nema pravih reklama (samo simulirani rewarded overlay za +tapove) i nema IAP-a.</span></div>
+  </div>
+
+  <footer>
+    Alpha 0.8 · EditMode 29/29 · PlayMode 23/23<br>
+    <a href="https://github.com/Gligorijes/Playstore-game-with-no-name">github.com/Gligorijes/Playstore-game-with-no-name</a>
+  </footer>
+</div>
+</body>
+</html>

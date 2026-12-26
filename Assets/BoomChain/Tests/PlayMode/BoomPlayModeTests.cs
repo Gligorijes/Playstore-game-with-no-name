@@ -1,0 +1,2008 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using NUnit.Framework;
+using BoomChain.Logic;
+using BoomChain.View;
+using UnityEngine;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+namespace BoomChain.Tests
+{
+    /// <summary>
+    /// End-to-end tests of the endless app: bootstrap, taps through real screen coordinates,
+    /// hint playthroughs, score/streak banking, rescues through the simulated ad, game over and
+    /// play again, zoom &amp; pan, and layout sanity. Any unexpected error log fails these tests.
+    /// </summary>
+    public class BoomPlayModeTests
+    {
+        private const ulong Seed = 12345UL;
+        private BoomApp _app;
+
+        // ------------------------------------------------------------------ helpers
+
+        private IEnumerator EnsureApp()
+        {
+            yield return null; // let the bootstrap run
+            _app = Object.FindFirstObjectByType<BoomApp>();
+            Assert.IsNotNull(_app, "BoomApp was not created by the bootstrap.");
+        }
+
+        private IEnumerator Setup(int round, ulong seed = Seed)
+        {
+            yield return EnsureApp();
+            SetHudButtons(_app, true);
+            _app.ResetBestForTests();
+            _app.NewRun(seed, round);
+            yield return null;
+            yield return null;
+            Assert.IsNotNull(_app.Board);
+            Assert.IsNotNull(_app.Session);
+            Assert.IsNotNull(_app.Hud);
+        }
+
+        /// <summary>
+        /// The PlayMode runner uses a tiny 640x480 landscape screen where the board does not fit
+        /// between the HUD areas. Tests that only need to tap tiles hide those buttons first;
+        /// Setup() makes them visible again. Real portrait screens never have this overlap.
+        /// </summary>
+        private static void SetHudButtons(BoomApp app, bool active)
+        {
+            app.Hud.HintButton.Rect.gameObject.SetActive(active);
+            app.Hud.RestartButton.Rect.gameObject.SetActive(active);
+            app.Hud.SkipButton.Rect.gameObject.SetActive(active);
+            app.Hud.PauseButton.Rect.gameObject.SetActive(active);
+            app.Hud.ZoomInButton.Rect.gameObject.SetActive(active);
+            app.Hud.ZoomOutButton.Rect.gameObject.SetActive(active);
+        }
+
+        private static bool IsOnHudButton(BoomApp app, int cell)
+        {
+            Vector2 p = CellToScreen(app, cell);
+            return app.Hud.HintButton.Contains(p) || app.Hud.RestartButton.Contains(p) || app.Hud.SkipButton.Contains(p) ||
+                   app.Hud.PauseButton.Contains(p) || app.Hud.ZoomInButton.Contains(p) || app.Hud.ZoomOutButton.Contains(p);
+        }
+
+        private static void CheckFits(Text t, float maxWidth, string what)
+        {
+            Assert.IsNotNull(t, "missing text: " + what);
+            Assert.LessOrEqual(t.preferredWidth, maxWidth, what + " overflows: '" + t.text + "' width " + t.preferredWidth + " > " + maxWidth);
+        }
+
+        private static bool IsOnOverlayButton(BoomApp app, Vector2 screenPoint)
+        {
+            BoomHud hud = app.Hud;
+            return hud.OverlayButton.Contains(screenPoint) || hud.OverlaySecondaryButton.Contains(screenPoint) ||
+                   hud.OverlayTertiaryButton.Contains(screenPoint) || hud.OverlaySoundButton.Contains(screenPoint);
+        }
+
+        private static Vector2 CellToScreen(BoomApp app, int cell)
+        {
+            RectTransform boardRect = (RectTransform)app.Board.transform;
+            Vector2 local = app.Board.CellCenter(cell);
+            Vector3 world = boardRect.TransformPoint(new Vector3(local.x, local.y, 0f));
+            return RectTransformUtility.WorldToScreenPoint(null, world);
+        }
+
+        private static Vector2 BoardLocalToScreen(BoomApp app, Vector2 boardLocal)
+        {
+            RectTransform boardRect = (RectTransform)app.Board.transform;
+            Vector3 world = boardRect.TransformPoint(new Vector3(boardLocal.x, boardLocal.y, 0f));
+            return RectTransformUtility.WorldToScreenPoint(null, world);
+        }
+
+        private static Vector2 ButtonCenterToScreen(BoomHud.HudButton button)
+        {
+            Vector3 world = button.Rect.TransformPoint(button.Rect.rect.center);
+            return RectTransformUtility.WorldToScreenPoint(null, world);
+        }
+
+        private static IEnumerator PressCell(BoomApp app, int cell)
+        {
+            app.PressAt(CellToScreen(app, cell));
+            yield return null;
+        }
+
+        private static IEnumerator WaitTapSettled(BoomApp app, float timeoutSeconds = 8f)
+        {
+            float t = 0f;
+            while (app.IsBusy && t < timeoutSeconds)
+            {
+                t += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            Assert.Less(t, timeoutSeconds, "timed out waiting for the cascade / transition to finish");
+        }
+
+        private static IEnumerator WaitForRound(BoomApp app, int round, float timeoutSeconds = 6f)
+        {
+            float t = 0f;
+            while (app.RoundNumber != round && t < timeoutSeconds)
+            {
+                t += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            Assert.AreEqual(round, app.RoundNumber, "the next round did not load in time");
+            yield return null;
+        }
+
+        private static IEnumerator WaitOverlay(BoomApp app, float timeoutSeconds = 4f)
+        {
+            float t = 0f;
+            while (!app.OverlayVisible && t < timeoutSeconds)
+            {
+                t += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            Assert.IsTrue(app.OverlayVisible, "overlay did not appear");
+            yield return new WaitForSecondsRealtime(0.28f); // let the panel pop settle
+        }
+
+        private static IEnumerator WaitAdAndRescue(BoomApp app, float timeoutSeconds = 4f)
+        {
+            float t = 0f;
+            yield return null;
+            while ((app.AdPlaying || app.OverlayVisible) && t < timeoutSeconds)
+            {
+                t += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            Assert.Less(t, timeoutSeconds, "the simulated ad did not finish");
+            yield return null;
+        }
+
+        private static Text FindText(BoomApp app, string name)
+        {
+            foreach (Text t in app.GetComponentsInChildren<Text>(true))
+            {
+                if (t.name == name) return t;
+            }
+            return null;
+        }
+
+        private static int FirstCellWithThreshold(BoomLevel cfg, int threshold)
+        {
+            for (int c = 0; c < cfg.CellCount; c++)
+            {
+                if (cfg.Thresholds[c] == threshold) return c;
+            }
+            return -1;
+        }
+
+        /// <summary>Finds a seed whose round-1 board has a plain-hittable 2+ gem and a 1 gem whose burst does not clear the board.</summary>
+        private static ulong FindRichRound1Seed(out int plainCell, out int burstCell)
+        {
+            for (ulong s = 1; s < 300; s++)
+            {
+                BoomLevel cfg = LevelGenerator.Generate(s, 1);
+                int two = FirstCellWithThreshold(cfg, 2);
+                int one = FirstCellWithThreshold(cfg, 1);
+                if (two < 0 || one < 0) continue;
+
+                BoomSession sim = new BoomSession(cfg);
+                sim.Tap(one);
+                if (sim.IsSolved) continue;
+
+                sim = new BoomSession(cfg);
+                if (sim.Tap(two).TappedBurst) continue;
+
+                sim = new BoomSession(cfg);
+                sim.Tap(two);
+                sim.Tap(one);
+                if (sim.IsSolved) continue;
+
+                plainCell = two;
+                burstCell = one;
+                return s;
+            }
+            plainCell = burstCell = -1;
+            return 0;
+        }
+
+        /// <summary>
+        /// Follows the hints on the CURRENT board: hint gem by gem, tapping the hinted cell until
+        /// it bursts. Returns as soon as the board is solved (the app keeps animating and moves on).
+        /// </summary>
+        private static IEnumerator FollowHintsUntilSolved(BoomApp app, float timeoutSeconds = 25f)
+        {
+            BoomSession session = app.Session;
+            float t = 0f;
+            int guard = 0;
+            while (!session.IsOver && app.Session == session && guard++ < 120 && t < timeoutSeconds)
+            {
+                int cell = session.GetHint(out int opt);
+                Assert.GreaterOrEqual(cell, 0);
+                while (!session.IsOver && session.RemainingAt(cell) > 0)
+                {
+                    app.PressAt(CellToScreen(app, cell));
+                    yield return null;
+                }
+                if (session.IsSolved) break;
+                while (app.Session == session && app.IsBusy && !session.IsSolved)
+                {
+                    t += Time.unscaledDeltaTime;
+                    yield return null;
+                }
+            }
+            Assert.Less(t, timeoutSeconds, "hint playthrough timed out");
+        }
+
+        /// <summary>Independent replay of a burst order on a BoomSession built from the same level.</summary>
+        private static int ReplayPlan(BoomSession sim, out int pointsGained, out int clearBonus)
+        {
+            int bestChain;
+            return ReplayPlanWithChain(sim, out pointsGained, out clearBonus, out bestChain);
+        }
+
+        private static int ReplayPlanWithChain(BoomSession sim, out int pointsGained, out int clearBonus, out int bestChain)
+        {
+            int[] order;
+            int planTaps;
+            Assert.IsTrue(sim.TryGetPlan(out order, out planTaps));
+            pointsGained = 0;
+            clearBonus = 0;
+            bestChain = 0;
+            int taps = 0;
+            foreach (int cell in order)
+            {
+                while (!sim.IsOver && sim.RemainingAt(cell) > 0)
+                {
+                    TapOutcome o = sim.Tap(cell);
+                    Assert.IsNotNull(o);
+                    taps++;
+                    pointsGained += o.PointsGained;
+                    clearBonus = o.ClearBonus;
+                    if (o.ChainCount > bestChain) bestChain = o.ChainCount;
+                    if (o.TappedBurst) break;
+                }
+                if (sim.IsSolved) break;
+            }
+            Assert.IsTrue(sim.IsSolved, "the replay plan must clear the board");
+            Assert.AreEqual(planTaps, taps);
+            return taps;
+        }
+
+        /// <summary>
+        /// Returns `taps` taps that never burst anything: always hit the gem with the most hits left.
+        /// Used to waste a board's whole budget on purpose (pending stays 0, the board fails).
+        /// </summary>
+        private static List<int> WasteSequence(BoomLevel cfg, int taps)
+        {
+            BoomSession sim = new BoomSession(cfg);
+            List<int> seq = new List<int>();
+            for (int t = 0; t < taps; t++)
+            {
+                int pick = -1, best = 1;
+                for (int c = 0; c < cfg.CellCount; c++)
+                {
+                    int rem = sim.RemainingAt(c);
+                    if (rem > best) { best = rem; pick = c; }
+                }
+                if (pick < 0) break;
+                TapOutcome o = sim.Tap(pick);
+                Assert.IsFalse(o.TappedBurst, "waste sequence must never burst");
+                Assert.AreEqual(0, o.PointsGained);
+                seq.Add(pick);
+            }
+            return seq;
+        }
+
+        /// <summary>Wastes taps on the LIVE session the same way (for rescued budgets) until it fails or `taps` are spent.</summary>
+        private static IEnumerator WasteLive(BoomApp app, int taps)
+        {
+            for (int t = 0; t < taps; t++)
+            {
+                if (app.Session.IsOver) yield break;
+                int pick = -1, best = 1;
+                for (int c = 0; c < app.Session.CellCount; c++)
+                {
+                    int rem = app.Session.RemainingAt(c);
+                    if (rem > best) { best = rem; pick = c; }
+                }
+                Assert.GreaterOrEqual(pick, 0, "a gem with 2+ hits left must exist while wasting taps");
+                yield return PressCell(app, pick);
+                if (app.IsBusy) yield return WaitTapSettled(app);
+            }
+        }
+
+        // ------------------------------------------------------------------ tests
+
+        [UnityTest]
+        public IEnumerator Boot_EndlessRun_BuildsHudBoardAndState()
+        {
+            yield return Setup(1);
+
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(0, _app.Best);
+            Assert.AreEqual(0, _app.Streak);
+            Assert.AreEqual(0, _app.RescuesUsed);
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.IsFalse(_app.IsBusy);
+            Assert.AreEqual(1f, _app.Zoom, 0.001f);
+
+            Canvas canvas = _app.GetComponentInChildren<Canvas>(true);
+            Assert.IsNotNull(canvas, "Canvas missing");
+            Assert.AreEqual(RenderMode.ScreenSpaceOverlay, canvas.renderMode);
+            Assert.GreaterOrEqual(_app.GetComponentsInChildren<Text>(true).Length, 22, "HUD texts missing");
+            Assert.GreaterOrEqual(_app.GetComponentsInChildren<Image>(true).Length, 60, "procedural sprites were not built");
+
+            BoomLevel cfg = _app.Session.Level;
+            Assert.AreEqual(19, cfg.CellCount);
+            Assert.AreEqual(19, _app.Board.CellCount);
+            Assert.Greater(cfg.TapBudget, 0);
+            Assert.GreaterOrEqual(cfg.TapBudget, cfg.PlannedTaps + 2);
+            Assert.AreEqual(cfg.TapBudget, _app.Session.TapBudget);
+
+            Assert.AreEqual("LEVEL 1", FindText(_app, "Level").text);
+            Assert.AreEqual("SCORE 0", FindText(_app, "Score").text);
+            Assert.AreEqual("0", FindText(_app, "BestValue").text);
+            Assert.AreEqual("0 / " + cfg.TapBudget, FindText(_app, "TapsValue").text);
+            Assert.AreEqual(string.Empty, FindText(_app, "HintText").text);
+            Assert.AreEqual(string.Empty, FindText(_app, "SpecialRule").text, "the first board is plain (no bombs or stones)");
+        }
+
+        [UnityTest]
+        public IEnumerator TapOnGem_LowersNumber_OrBursts_ThroughScreenCoordinates()
+        {
+            int plainCell, burstCell;
+            ulong seed = FindRichRound1Seed(out plainCell, out burstCell);
+            Assert.AreNotEqual(0UL, seed, "no suitable seed found");
+
+            // 1) Plain hit: the number drops by one and nothing else moves.
+            yield return Setup(1, seed);
+            BoomLevel cfg = _app.Session.Level;
+            SetHudButtons(_app, false);
+            int[] before = _app.Session.Remaining;
+            yield return PressCell(_app, plainCell);
+            Assert.AreEqual(1, _app.Session.TapsUsed);
+            Assert.AreEqual(before[plainCell] - 1, _app.Session.RemainingAt(plainCell));
+            for (int c = 0; c < cfg.CellCount; c++)
+            {
+                if (c != plainCell) Assert.AreEqual(before[c], _app.Session.RemainingAt(c), "a plain hit must not touch other gems");
+            }
+            Assert.IsFalse(_app.IsBusy, "a plain hit does not lock the board");
+            Assert.AreEqual("SCORE 0", FindText(_app, "Score").text, "a plain hit earns no points");
+            Assert.AreEqual("1 / " + cfg.TapBudget, FindText(_app, "TapsValue").text);
+
+            // 2) Burst: a 1 gem bursts as soon as it is tapped and starts a cascade.
+            yield return Setup(1, seed);
+            SetHudButtons(_app, false);
+            yield return PressCell(_app, burstCell);
+            Assert.AreEqual(1, _app.Session.TapsUsed);
+            Assert.AreEqual(0, _app.Session.RemainingAt(burstCell));
+            Assert.IsTrue(_app.IsBusy, "a bursting tap locks the board while the cascade plays");
+            yield return WaitTapSettled(_app);
+            Assert.Greater(_app.Session.AliveCount, 0, "the test seed guarantees this one tap does not clear the board");
+        }
+
+        [UnityTest]
+        public IEnumerator TapsOnStonesOutsideCellsOrWhileBusy_AreIgnored()
+        {
+            yield return Setup(5, Seed); // round 5: 26-30 cells in a random shape, 2 stones, 3 bombs
+            BoomLevel cfg = _app.Session.Level;
+            LevelGenerator.Tier tier = LevelGenerator.GetTier(5);
+            Assert.GreaterOrEqual(cfg.CellCount, tier.MinCells);
+            Assert.LessOrEqual(cfg.CellCount, tier.MaxCells);
+            Assert.AreEqual(cfg.CellCount, _app.Board.CellCount, "the view builds one tile per cell of the silhouette");
+            Assert.AreEqual(2, cfg.StoneCount, "round 5 has 2 stones");
+            int stone = FirstCellWithThreshold(cfg, 0);
+            Assert.GreaterOrEqual(stone, 0, "round 5 has stones");
+            SetHudButtons(_app, false);
+
+            // A stone ignores taps.
+            yield return PressCell(_app, stone);
+            Assert.AreEqual(0, _app.Session.TapsUsed, "a stone must ignore taps");
+            Assert.IsFalse(_app.IsBusy);
+
+            // Outside any cell.
+            _app.PressAt(BoardLocalToScreen(_app, new Vector2(495f, 495f)));
+            _app.PressAt(BoardLocalToScreen(_app, new Vector2(-495f, 495f)));
+            yield return null;
+            Assert.AreEqual(0, _app.Session.TapsUsed, "taps outside the gems must be ignored");
+
+            // Burst a gem that needs two or more direct hits and whose burst does not clear the board.
+            int burstCell = -1, hitsNeeded = 0;
+            for (int c = 0; c < cfg.CellCount && burstCell < 0; c++)
+            {
+                if (cfg.Thresholds[c] < 2) continue;
+                BoomSession probe = new BoomSession(cfg);
+                for (int h = 0; h < cfg.Thresholds[c]; h++) probe.Tap(c);
+                if (!probe.IsSolved) { burstCell = c; hitsNeeded = cfg.Thresholds[c]; break; }
+            }
+            Assert.GreaterOrEqual(burstCell, 0, "round 5 has a 2+ gem whose burst does not clear the whole board");
+            for (int h = 0; h < hitsNeeded - 1; h++)
+            {
+                yield return PressCell(_app, burstCell);
+                Assert.AreEqual(h + 1, _app.Session.TapsUsed);
+                Assert.IsFalse(_app.IsBusy, "a plain hit does not lock the board");
+            }
+            yield return PressCell(_app, burstCell); // final hit -> bursts, cascade locks the board
+            Assert.AreEqual(hitsNeeded, _app.Session.TapsUsed);
+            Assert.IsTrue(_app.IsBusy);
+            int other = -1;
+            for (int c = 0; c < cfg.CellCount; c++) if (c != burstCell && _app.Session.RemainingAt(c) > 0) { other = c; break; }
+            Assert.GreaterOrEqual(other, 0);
+            _app.PressAt(CellToScreen(_app, other));
+            yield return null;
+            Assert.AreEqual(hitsNeeded, _app.Session.TapsUsed, "taps during a cascade must be ignored");
+            yield return WaitTapSettled(_app);
+        }
+
+        [UnityTest]
+        public IEnumerator HintButton_ShowsAdvice_CostsNoTap_AndFollowingTheRingStaysOptimal()
+        {
+            int plainCell, burstCell;
+            ulong seed = FindRichRound1Seed(out plainCell, out burstCell);
+            yield return Setup(1, seed);
+
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.HintButton));
+            yield return null;
+            Assert.AreEqual(0, _app.Session.TapsUsed, "hint must not consume a tap");
+            Text hintText = FindText(_app, "HintText");
+            int hinted = _app.Session.GetHint(out int optimal);
+            Assert.IsTrue(hintText.text.StartsWith("HINT"), "hint text: " + hintText.text);
+            Assert.IsTrue(hintText.text.Contains("optimal: " + optimal + " taps"), "hint text: " + hintText.text);
+
+            // Tapping the hinted gem is a legal tap: the hint text is hidden by the next tap.
+            SetHudButtons(_app, false);
+            int usedBefore = _app.Session.TapsUsed;
+            int before = _app.Session.RemainingAt(hinted);
+            yield return PressCell(_app, hinted);
+            Assert.AreEqual(usedBefore + 1, _app.Session.TapsUsed);
+            int after = _app.Session.RemainingAt(hinted);
+            Assert.AreEqual(before - 1, after);
+            Assert.AreEqual(string.Empty, hintText.text, "the hint text is hidden by the next tap");
+            yield return WaitTapSettled(_app);
+            if (_app.Session.IsSolved || after <= 0) yield break;
+
+            // Plain hit: the next hint may switch to another equally optimal gem, but the optimum
+            // itself drops by exactly the one tap that was paid.
+            _app.Session.GetHint(out int opt2);
+            Assert.AreEqual(optimal - 1, opt2, "a plain hit on the hinted gem lowers the optimum by one");
+
+            // Keep tapping the glowing gem until it bursts (the ring stays on it): that is still
+            // an optimal continuation, so paid taps + new optimum add up to the original optimum.
+            BoomSession live = _app.Session;
+            while (!live.IsSolved && live.RemainingAt(hinted) > 0)
+            {
+                yield return PressCell(_app, hinted);
+                while (_app.Session == live && _app.IsBusy) yield return null;
+            }
+            if (!live.IsSolved && _app.Session == live)
+            {
+                live.GetHint(out int opt3);
+                Assert.AreEqual(optimal, (live.TapsUsed - usedBefore) + opt3,
+                    "bursting the glowing gem must keep the total on the optimal path");
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator HintPlaythrough_ClearsRound1_BanksScore_GrowsStreak_AndDropsTheNextBoard()
+        {
+            yield return Setup(1, Seed);
+            BoomLevel cfg1 = LevelGenerator.Generate(Seed, 1);
+            BoomSession sim1 = new BoomSession(cfg1);
+            int expectedPoints1, expectedClearBonus1;
+            ReplayPlan(sim1, out expectedPoints1, out expectedClearBonus1);
+            Assert.Greater(expectedPoints1, 0);
+            Assert.Greater(expectedClearBonus1, 0);
+
+            // First board: streak is zero, so the whole PointsGained is banked.
+            int expectedScore1 = expectedPoints1;
+
+            BoomSession live = _app.Session;
+            SetHudButtons(_app, false);
+            yield return FollowHintsUntilSolved(_app);
+            Assert.IsTrue(live.IsSolved, "hint playthrough must clear round 1");
+            Assert.AreEqual(expectedScore1, _app.Score, "the live score includes the pending board points");
+            Assert.AreEqual("SCORE " + expectedScore1, FindText(_app, "Score").text, "the HUD shows the live score while the board clears");
+
+            yield return WaitForRound(_app, 2);
+            Assert.AreEqual(expectedScore1, _app.CommittedScore, "cleared board points are banked");
+            Assert.AreEqual(0, _app.PendingScore);
+            Assert.AreEqual(1, _app.Streak, "a clean clear grows the streak");
+            Assert.AreEqual(expectedScore1, _app.Best);
+            Assert.IsFalse(_app.IsBusy, "the new board is ready for taps");
+            Assert.IsFalse(_app.OverlayVisible, "no panel interrupts the endless flow on a clear");
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+            Assert.IsNotNull(_app.Board);
+            Assert.AreEqual(19, _app.Board.CellCount, "round 2 still uses the 19-cell board");
+
+            Assert.AreEqual("LEVEL 2", FindText(_app, "Level").text);
+            Assert.AreEqual("SCORE " + expectedScore1 + "   •   STREAK ×2", FindText(_app, "Score").text, "streak 1 shows the next clear bonus multiplier ×2");
+            Assert.AreEqual("0 / " + _app.Session.Level.TapBudget, FindText(_app, "TapsValue").text);
+            Assert.AreEqual(expectedScore1.ToString(), FindText(_app, "BestValue").text, "the live best follows the score");
+        }
+
+        [UnityTest]
+        public IEnumerator StreakMultipliesTheClearBonus_AndARescueBreaksTheStreak()
+        {
+            yield return Setup(1, Seed);
+            BoomLevel cfg1 = LevelGenerator.Generate(Seed, 1);
+            BoomLevel cfg2 = LevelGenerator.Generate(Seed, 2);
+            BoomSession sim1 = new BoomSession(cfg1);
+            int pts1, bonus1;
+            ReplayPlan(sim1, out pts1, out bonus1);
+            int scoreAfter1 = pts1;
+
+            // Round 1 clean clear -> streak 1.
+            SetHudButtons(_app, false);
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitForRound(_app, 2);
+            Assert.AreEqual(1, _app.Streak);
+            Assert.AreEqual(scoreAfter1, _app.CommittedScore);
+
+            // Round 2 (seed 12345): waste the whole tap budget on gems that need 2+ hits each
+            // (never bursting anything) so the board runs out of taps.
+            Assert.AreEqual(19, cfg2.CellCount, "round 2 is still a 19-cell board");
+            List<int> waste = WasteSequence(cfg2, cfg2.TapBudget);
+            Assert.AreEqual(cfg2.TapBudget, waste.Count, "the board must allow wasting the whole budget");
+
+            BoomSession sim2 = new BoomSession(cfg2);
+            foreach (int c in waste)
+            {
+                TapOutcome o = sim2.Tap(c);
+                Assert.IsFalse(o.TappedBurst);
+                Assert.AreEqual(0, o.PointsGained);
+            }
+            Assert.IsTrue(sim2.IsFailed);
+
+            foreach (int c in waste) yield return PressCell(_app, c);
+            Assert.IsTrue(_app.Session.IsFailed, "wasting the whole budget must fail the board");
+            Assert.AreEqual(0, _app.PendingScore, "plain hits earned nothing");
+            Assert.AreEqual(scoreAfter1, _app.CommittedScore);
+            yield return WaitOverlay(_app);
+
+            // Rescue panel.
+            Assert.AreEqual(BoomHud.OverlayKind.Rescue, _app.OverlayKind);
+            Assert.AreEqual("OUT OF TAPS", FindText(_app, "PanelTitle").text);
+            Assert.IsTrue(FindText(_app, "PanelLine2").text.Contains("Rescue 1 / 2"), "line2: " + FindText(_app, "PanelLine2").text);
+            Assert.AreEqual("WATCH AD   +" + cfg2.RescueTaps + " TAPS", _app.Hud.OverlayButton.Label.text);
+            Assert.AreEqual("END RUN", _app.Hud.OverlaySecondaryButton.Label.text);
+            Assert.IsTrue(FindText(_app, "PanelScore").text.Contains(scoreAfter1.ToString()));
+
+            // Watch the simulated ad: input is ignored while it plays, then the rescue is granted.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return null;
+            Assert.IsTrue(_app.AdPlaying, "the simulated ad must be on screen");
+            Assert.AreEqual("SIMULATED AD", FindText(_app, "AdTitle").text);
+            int tapsBefore = _app.Session.TapsUsed;
+            _app.PressAt(CellToScreen(_app, waste[0]));
+            yield return null;
+            Assert.AreEqual(tapsBefore, _app.Session.TapsUsed, "taps during the ad are ignored");
+            yield return WaitAdAndRescue(_app);
+
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.AreEqual(1, _app.RescuesUsed);
+            Assert.IsFalse(_app.Session.IsFailed);
+            Assert.AreEqual(cfg2.TapBudget + cfg2.RescueTaps, _app.Session.TapBudget);
+            Assert.Greater(_app.Session.TapsLeft, 0);
+            Assert.AreEqual(0, _app.Streak, "using a rescue breaks the streak");
+            Assert.AreEqual("SCORE " + scoreAfter1, FindText(_app, "Score").text);
+            Assert.AreEqual(cfg2.TapBudget + " / " + _app.Session.TapBudget, FindText(_app, "TapsValue").text);
+
+            // Finish the rescued board with the hint planner: the clear bonus is paid without a
+            // streak multiplier and the rescued board does not grow the streak.
+            Assert.IsTrue(sim2.GrantExtraTaps(cfg2.RescueTaps));
+            int rescuedPoints, rescuedBonus;
+            ReplayPlan(sim2, out rescuedPoints, out rescuedBonus);
+            Assert.Greater(rescuedBonus, 0);
+
+            BoomSession live2 = _app.Session;
+            yield return FollowHintsUntilSolved(_app);
+            Assert.IsTrue(live2.IsSolved, "the rescued board must be clearable");
+            yield return WaitForRound(_app, 3);
+            Assert.AreEqual(scoreAfter1 + rescuedPoints, _app.CommittedScore, "rescued clear: burst points + unmultiplied clear bonus");
+            Assert.AreEqual(0, _app.Streak, "a board cleared after a rescue leaves the streak at zero");
+            Assert.AreEqual("SCORE " + (scoreAfter1 + rescuedPoints), FindText(_app, "Score").text, "no streak multiplier is shown while the streak is zero");
+            Assert.AreEqual((scoreAfter1 + rescuedPoints).ToString(), FindText(_app, "BestValue").text);
+        }
+
+        [UnityTest]
+        public IEnumerator BonusRescue_IsOfferedAfterTwoRescues_ThenGameOverOffersPlayAgain()
+        {
+            yield return Setup(1, Seed);
+            BoomLevel cfg = _app.Session.Level;
+            Assert.AreEqual(19, cfg.CellCount);
+            List<int> waste = WasteSequence(cfg, cfg.TapBudget);
+            Assert.AreEqual(cfg.TapBudget, waste.Count, "the board must allow wasting the whole budget");
+
+            // Pretend the two standard rescues of this run are already used.
+            _app.SetRescuesUsedForTests(2, false);
+            SetHudButtons(_app, false);
+            foreach (int c in waste) yield return PressCell(_app, c);
+            yield return WaitOverlay(_app);
+
+            Assert.AreEqual(BoomHud.OverlayKind.Rescue, _app.OverlayKind);
+            Assert.IsTrue(FindText(_app, "PanelLine2").text.Contains("Bonus rescue"), "line2: " + FindText(_app, "PanelLine2").text);
+            Assert.AreEqual("WATCH AD   +" + cfg.RescueTaps + " TAPS", _app.Hud.OverlayButton.Label.text);
+
+            // Take the bonus rescue through the simulated ad.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return WaitAdAndRescue(_app);
+            Assert.IsTrue(_app.BonusRescueUsed);
+            Assert.AreEqual(2, _app.RescuesUsed);
+            Assert.IsFalse(_app.Session.IsFailed);
+            Assert.AreEqual(cfg.TapBudget + cfg.RescueTaps, _app.Session.TapBudget);
+
+            // Waste every remaining tap without bursting anything (always hit a gem with 2+ left).
+            SetHudButtons(_app, false);
+            int guard = 0;
+            while (!_app.Session.IsFailed && guard++ < 40)
+            {
+                int pick = -1;
+                for (int c = 0; c < cfg.CellCount; c++) if (_app.Session.RemainingAt(c) >= 2) { pick = c; break; }
+                Assert.GreaterOrEqual(pick, 0, "a gem with 2+ hits left must exist while wasting taps");
+                yield return PressCell(_app, pick);
+                if (_app.IsBusy) yield return WaitTapSettled(_app);
+            }
+            Assert.IsTrue(_app.Session.IsFailed, "the rescued board must fail again once every tap is gone");
+
+            // No rescues left: the game-over panel appears directly (no ad offer).
+            yield return WaitOverlay(_app);
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, _app.OverlayKind);
+            Assert.AreEqual("GAME OVER", FindText(_app, "PanelTitle").text);
+            Assert.AreEqual("PLAY AGAIN", _app.Hud.OverlayButton.Label.text);
+            Assert.AreEqual("MAIN MENU", _app.Hud.OverlaySecondaryButton.Label.text, "game over also offers the main menu");
+            Assert.IsTrue(_app.Hud.OverlaySecondaryButton.Rect.gameObject.activeInHierarchy);
+            Assert.IsFalse(_app.Hud.OverlayTertiaryButton.Rect.gameObject.activeInHierarchy);
+            Assert.AreEqual("0", FindText(_app, "PanelLine1").text);
+            Assert.IsTrue(FindText(_app, "PanelScore").text.Contains("Reached level 1"));
+            Assert.IsTrue(FindText(_app, "PanelLine2").text.Contains("BEST"));
+            Assert.AreEqual(1, _app.GamesPlayed, "a finished run counts as a game");
+
+            ulong oldSeed = _app.RunSeed;
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton)); // PLAY AGAIN
+            yield return null;
+            yield return null;
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(0, _app.Streak);
+            Assert.AreEqual(0, _app.RescuesUsed);
+            Assert.IsFalse(_app.BonusRescueUsed);
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.IsFalse(_app.Session.IsOver);
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+            Assert.IsNotNull(_app.Board);
+            Assert.AreNotEqual(oldSeed, _app.RunSeed, "a new run gets a fresh random seed");
+        }
+
+        [UnityTest]
+        public IEnumerator EndRunButton_OpensGameOver_AndPlayAgainKeepsBestScore()
+        {
+            // Build some best score first: clear round 1 on seed 12345, then give up on round 2.
+            yield return Setup(1, Seed);
+            BoomLevel cfg1 = LevelGenerator.Generate(Seed, 1);
+            BoomSession sim1 = new BoomSession(cfg1);
+            int pts1, bonus1;
+            ReplayPlan(sim1, out pts1, out bonus1);
+            SetHudButtons(_app, false);
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitForRound(_app, 2);
+            Assert.AreEqual(pts1, _app.CommittedScore);
+            Assert.AreEqual(pts1, _app.Best);
+
+            BoomLevel cfg2 = LevelGenerator.Generate(Seed, 2);
+            List<int> waste = WasteSequence(cfg2, cfg2.TapBudget);
+            Assert.AreEqual(cfg2.TapBudget, waste.Count, "the board must allow wasting the whole budget");
+            foreach (int c in waste) yield return PressCell(_app, c);
+            yield return WaitOverlay(_app);
+            Assert.AreEqual(BoomHud.OverlayKind.Rescue, _app.OverlayKind);
+
+            // Decline the rescue -> run ends; the unfinished board pays nothing, best stays.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton));
+            yield return new WaitForSecondsRealtime(0.3f);
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, _app.OverlayKind);
+            Assert.AreEqual(pts1, _app.CommittedScore);
+            Assert.AreEqual(0, _app.PendingScore);
+            Assert.AreEqual(pts1, _app.Best);
+            Assert.AreEqual(pts1.ToString(), FindText(_app, "PanelLine1").text, "final score on the game over panel");
+            Assert.IsTrue(FindText(_app, "PanelScore").text.Contains("Reached level 2"));
+            Assert.IsTrue(FindText(_app, "PanelScore").text.Contains("1 board cleared"), "panel score: " + FindText(_app, "PanelScore").text);
+            Assert.AreEqual("MAIN MENU", _app.Hud.OverlaySecondaryButton.Label.text);
+            Assert.AreEqual(1, _app.GamesPlayed);
+            Assert.AreEqual(2, _app.BestLevel);
+
+            // Play again: fresh run, but the best score survives and is shown in the HUD.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(pts1, _app.Best, "best score survives a new run");
+            Assert.AreEqual(pts1.ToString(), FindText(_app, "BestValue").text);
+            Assert.IsFalse(_app.OverlayVisible);
+        }
+
+        [UnityTest]
+        public IEnumerator RestartAndSkipButtons_Work()
+        {
+            yield return Setup(1, Seed);
+            ulong seedBefore = _app.RunSeed;
+            SetHudButtons(_app, false);
+            int cell = FirstCellWithThreshold(_app.Session.Level, 2);
+            yield return PressCell(_app, cell);
+            yield return WaitTapSettled(_app);
+            Assert.AreEqual(1, _app.Session.TapsUsed);
+            SetHudButtons(_app, true);
+
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.SkipButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(2, _app.RoundNumber, "SKIP moves to the next round");
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+            Assert.AreEqual(seedBefore, _app.RunSeed, "SKIP stays in the same run");
+            Assert.AreEqual(0, _app.PendingScore);
+            Assert.IsNotNull(_app.Board);
+
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.RestartButton)); // NEW RUN
+            yield return null;
+            yield return null;
+            Assert.AreEqual(1, _app.RoundNumber, "NEW RUN starts again at round 1");
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+            Assert.AreEqual(0, _app.Score);
+            Assert.IsFalse(_app.Session.IsOver);
+            Assert.IsNotNull(_app.Board);
+        }
+
+        [UnityTest]
+        public IEnumerator NewRunDuringCascade_IsSafe_AndLeavesCleanState()
+        {
+            int plainCell, burstCell;
+            ulong seed = FindRichRound1Seed(out plainCell, out burstCell);
+            yield return Setup(1, seed);
+            BoomLevel cfg = _app.Session.Level;
+            int target = -1;
+            for (int c = 0; c < cfg.CellCount; c++)
+            {
+                if (cfg.Thresholds[c] == 1 && !IsOnHudButton(_app, c)) { target = c; break; }
+            }
+            Assert.GreaterOrEqual(target, 0, "no reachable 1-gem found");
+
+            yield return PressCell(_app, target); // cascade is running now
+            Assert.IsTrue(_app.IsBusy);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.RestartButton)); // NEW RUN mid-cascade
+            yield return null;
+            yield return new WaitForSecondsRealtime(0.9f);
+
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+            Assert.AreEqual(0, _app.Score);
+            Assert.IsFalse(_app.IsBusy);
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.IsNotNull(_app.Board);
+            Assert.IsFalse(_app.Session.IsOver);
+            Assert.AreEqual(cfg.CellCount, _app.Session.AliveCount);
+        }
+
+        [UnityTest]
+        public IEnumerator ZoomAndPan_Work_AndTapsStayAccurateWhenZoomed()
+        {
+            yield return Setup(1, Seed);
+            Assert.AreEqual(1f, _app.Zoom, 0.001f);
+            Assert.AreEqual(Vector2.zero, _app.Pan);
+
+            // Zoom in twice with the button (1.4^2 = 1.96), then once out (1.4).
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.ZoomInButton));
+            yield return new WaitForSecondsRealtime(0.22f);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.ZoomInButton));
+            yield return new WaitForSecondsRealtime(0.22f);
+            Assert.Greater(_app.Zoom, 1.8f, "two zoom-in taps must zoom to about 1.96x");
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.ZoomOutButton));
+            yield return new WaitForSecondsRealtime(0.22f);
+            Assert.AreEqual(1.4f, _app.Zoom, 0.05f);
+
+            // Dragging must pan the board, not tap anything.
+            SetHudButtons(_app, false);
+            Vector2 from = BoardLocalToScreen(_app, Vector2.zero);
+            _app.DragFromTo(from, from + new Vector2(-160f, -90f));
+            yield return null;
+            Assert.AreEqual(0, _app.Session.TapsUsed, "a drag is a pan, never a tap");
+            Assert.Greater(_app.Pan.sqrMagnitude, 1f, "dragging while zoomed must pan the board");
+
+            // Tapping a gem while zoomed and panned still hits the right gem.
+            BoomLevel cfg = _app.Session.Level;
+            int cell = -1;
+            for (int c = 0; c < cfg.CellCount; c++)
+            {
+                if (cfg.Thresholds[c] < 2) continue;
+                BoomSession probe = new BoomSession(cfg);
+                probe.Tap(c);
+                if (!probe.IsSolved) { cell = c; break; }
+            }
+            Assert.GreaterOrEqual(cell, 0);
+            int before = _app.Session.RemainingAt(cell);
+            yield return PressCell(_app, cell);
+            Assert.AreEqual(1, _app.Session.TapsUsed, "a tap on a zoomed, panned board must hit the gem under the finger");
+            Assert.AreEqual(before - 1, _app.Session.RemainingAt(cell));
+            yield return WaitTapSettled(_app);
+
+            // Zooming all the way out returns to the fit view with no pan.
+            SetHudButtons(_app, true);
+            for (int i = 0; i < 4; i++)
+            {
+                _app.PressAt(ButtonCenterToScreen(_app.Hud.ZoomOutButton));
+                yield return new WaitForSecondsRealtime(0.20f);
+            }
+            Assert.AreEqual(1f, _app.Zoom, 0.01f);
+            Assert.AreEqual(Vector2.zero, _app.Pan, "zooming out to 1x snaps the pan back to the centre");
+
+            // Dragging at 1x must not move the board (and must not tap either).
+            SetHudButtons(_app, false);
+            Vector2 again = BoardLocalToScreen(_app, Vector2.zero);
+            _app.DragFromTo(again, again + new Vector2(120f, 60f));
+            yield return null;
+            Assert.AreEqual(Vector2.zero, _app.Pan, "at 1x the board is fitted and cannot be dragged around");
+            Assert.AreEqual(1, _app.Session.TapsUsed);
+        }
+
+        [UnityTest]
+        public IEnumerator AllRounds_BuildWithRandomShapes_AndAcceptATap()
+        {
+            yield return Setup(1, Seed);
+            SetHudButtons(_app, false);
+            int lastSize = 0;
+            for (int round = 1; round <= 20; round++)
+            {
+                _app.LoadRound(round);
+                yield return null;
+                Assert.AreEqual(round, _app.RoundNumber);
+                BoomLevel cfg = _app.Session.Level;
+                LevelGenerator.Tier tier = LevelGenerator.GetTier(round);
+                Assert.GreaterOrEqual(cfg.CellCount, tier.MinCells, "size range, round " + round);
+                Assert.LessOrEqual(cfg.CellCount, tier.MaxCells, "size range, round " + round);
+                Assert.IsTrue(cfg.Shape.IsConnected, "connected shape, round " + round);
+                Assert.AreEqual(cfg.CellCount, _app.Board.CellCount, "the view builds every cell of the silhouette, round " + round);
+                Assert.AreEqual(cfg.CellCount, cfg.Thresholds.Length);
+                Assert.Greater(cfg.TapBudget, 0);
+                Assert.LessOrEqual(cfg.CellCount, LevelGenerator.MaxBoardCells);
+                if (round <= 2)
+                {
+                    Assert.AreEqual(19, cfg.CellCount, "first two boards are 19 cells");
+                    Assert.AreEqual(0, cfg.BombCount);
+                    Assert.AreEqual(0, cfg.StoneCount);
+                }
+                if (round == 3) Assert.GreaterOrEqual(cfg.CellCount, 22, "round 3 boards are already bigger than round 1");
+                lastSize = cfg.CellCount;
+
+                string special = FindText(_app, "SpecialRule").text;
+                if (round <= 2) Assert.AreEqual(string.Empty, special, "round " + round + " has no specials");
+                else Assert.IsTrue(special.Contains("bomb"), "round " + round + " shows the bomb line: " + special);
+                if (round >= 5) Assert.IsTrue(special.Contains("stone"), "round " + round + " shows the stone line");
+                if (round <= 2) Assert.IsFalse(special.Contains("stone"), "no stones before round 5");
+
+                int cell = 0;
+                while (_app.Session.RemainingAt(cell) <= 0) cell++;
+                yield return PressCell(_app, cell);
+                Assert.AreEqual(1, _app.Session.TapsUsed, "round " + round);
+                yield return WaitTapSettled(_app);
+            }
+            Assert.GreaterOrEqual(lastSize, 36, "late boards are big (36+ cells)");
+        }
+
+        // ------------------------------------------------------------------ alpha: menus, pause, profile
+
+        [UnityTest]
+        public IEnumerator Menu_Navigation_HowTo_Settings_Sound_Reset_AndPlay()
+        {
+            yield return EnsureApp();
+            _app.ResetBestForTests();
+            _app.ShowMainMenu();
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.IsTrue(_app.Menu.Visible);
+            Assert.IsTrue(_app.Menu.gameObject.activeSelf);
+            Assert.IsFalse(_app.Hud.gameObject.activeSelf, "the HUD is hidden behind the main menu");
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+            Assert.IsTrue(_app.Menu.PlayButton.Rect.gameObject.activeInHierarchy);
+            Assert.AreEqual("CHAIN", FindText(_app, "TitleBoom").text);
+            Assert.AreEqual("OKU", FindText(_app, "TitleChain").text);
+            Assert.AreEqual("0", FindText(_app, "MenuBestScoreValue").text);
+            Assert.AreEqual("0", FindText(_app, "MenuBestLevelValue").text);
+            Assert.AreEqual("0", FindText(_app, "MenuRunsValue").text);
+
+            // HOW TO PLAY card.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.HowToButton));
+            yield return new WaitForSecondsRealtime(0.28f); // let the card pop in
+            Assert.AreEqual(BoomMenu.MenuPage.HowTo, _app.Menu.Page);
+            Assert.IsTrue(_app.Menu.HowToCloseButton.Rect.gameObject.activeInHierarchy);
+            Assert.AreEqual("HOW TO PLAY", FindText(_app, "HowToTitle").text);
+            Assert.IsTrue(FindText(_app, "HowToHead3").text.Contains("×2"), "bomb row explains the ×2");
+            Assert.IsTrue(FindText(_app, "HowToSub5").text.Contains("STREAK"));
+            // Taps on coordinates of the main-page buttons do nothing while the card is open.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PlayButton));
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen, "PLAY behind the how-to card must not start a game");
+            Assert.AreEqual(BoomMenu.MenuPage.HowTo, _app.Menu.Page);
+            // GOT IT closes the card.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.HowToCloseButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+            Assert.IsFalse(_app.Menu.HowToCloseButton.Rect.gameObject.activeInHierarchy);
+
+            // SETTINGS: sound toggle and the two-step reset progress.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.SettingsButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            Assert.AreEqual(BoomMenu.MenuPage.Settings, _app.Menu.Page);
+            Assert.IsTrue(_app.SoundOn);
+            Assert.IsFalse(_app.AudioMuted);
+            Assert.AreEqual("ON", _app.Menu.SoundButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.SoundButton));
+            yield return null;
+            Assert.IsFalse(_app.SoundOn, "tapping the sound toggle switches it off");
+            Assert.IsTrue(_app.AudioMuted, "audio helper is muted with the setting");
+            Assert.AreEqual("OFF", _app.Menu.SoundButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.SoundButton));
+            yield return null;
+            Assert.IsTrue(_app.SoundOn);
+            Assert.IsFalse(_app.AudioMuted);
+            Assert.AreEqual("ON", _app.Menu.SoundButton.Label.text);
+
+            Assert.AreEqual("RESET PROGRESS", _app.Menu.ResetButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ResetButton));
+            yield return null;
+            Assert.IsTrue(_app.Menu.ResetConfirm, "first press only asks for confirmation");
+            Assert.AreEqual("TAP AGAIN TO CONFIRM", _app.Menu.ResetButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ResetButton));
+            yield return null;
+            Assert.IsFalse(_app.Menu.ResetConfirm);
+            Assert.AreEqual("RESET PROGRESS", _app.Menu.ResetButton.Label.text);
+
+            // EXPORT STATS gives label feedback and logs the action (the folder is only opened outside batch mode).
+            Assert.AreEqual("EXPORT STATS", _app.Menu.ExportButton.Label.text);
+            _app.Telemetry.ClearMemory();
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ExportButton));
+            yield return null;
+            Assert.AreEqual("OPENED STATS FOLDER", _app.Menu.ExportButton.Label.text);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"stats_open\"")), "stats_open event is logged");
+
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.SettingsCloseButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.SettingsButton));
+            yield return null;
+            Assert.AreEqual("EXPORT STATS", _app.Menu.ExportButton.Label.text, "the export label resets when settings reopen");
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.SettingsCloseButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+
+            // Escape closes a page too, and does nothing on the main page.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.HowToButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.HowTo, _app.Menu.Page);
+            _app.PressEscapeForTests();
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+            _app.PressEscapeForTests();
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+
+            // PLAY starts a fresh run on the game screen.
+            ulong seedBefore = _app.RunSeed;
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PlayButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsFalse(_app.Menu.Visible);
+            Assert.IsFalse(_app.Menu.gameObject.activeSelf);
+            Assert.IsTrue(_app.Hud.gameObject.activeSelf, "the HUD comes back with the run");
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(0, _app.Streak);
+            Assert.IsNotNull(_app.Board);
+            Assert.IsFalse(_app.Session.IsOver);
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.AreNotEqual(seedBefore, _app.RunSeed, "PLAY starts a new random run");
+        }
+
+        [UnityTest]
+        public IEnumerator Pause_Overlay_BlocksTaps_Resume_Sound_NewRun_And_MainMenu()
+        {
+            yield return Setup(1, Seed);
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            int cell = FirstCellWithThreshold(_app.Session.Level, 2);
+            Assert.GreaterOrEqual(cell, 0);
+
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            Assert.IsTrue(_app.Paused);
+            Assert.AreEqual("PAUSED", FindText(_app, "PanelTitle").text);
+            Assert.AreEqual("RESUME", _app.Hud.OverlayButton.Label.text);
+            Assert.AreEqual("NEW RUN", _app.Hud.OverlayTertiaryButton.Label.text);
+            Assert.AreEqual("MAIN MENU", _app.Hud.OverlaySecondaryButton.Label.text);
+            Assert.AreEqual("SOUND: ON", _app.Hud.OverlaySoundButton.Label.text);
+            Assert.AreEqual("Level 1   •   Score 0", FindText(_app, "PanelLine1").text);
+            Assert.AreEqual("BEST 0", FindText(_app, "PanelLine2").text);
+            Assert.AreEqual("Rescues left: 3 of 3", FindText(_app, "PanelScore").text);
+            Assert.IsTrue(_app.Hud.OverlayTertiaryButton.Rect.gameObject.activeInHierarchy);
+            Assert.IsTrue(_app.Hud.OverlaySoundButton.Rect.gameObject.activeInHierarchy);
+
+            // Board taps are ignored while paused. In the tiny 640x480 test canvas the pause panel
+            // covers most of the board, so press a gem that is not under one of the overlay buttons.
+            SetHudButtons(_app, false);
+            for (int c = 0; c < _app.Session.CellCount; c++)
+            {
+                if (_app.Session.RemainingAt(c) <= 0) continue;
+                Vector2 spot = CellToScreen(_app, c);
+                if (IsOnOverlayButton(_app, spot)) continue;
+                _app.PressAt(spot);
+                yield return null;
+                Assert.AreEqual(0, _app.Session.TapsUsed, "taps on the board are ignored while paused");
+                break;
+            }
+            Assert.IsTrue(_app.Paused, "the pause panel stays open");
+
+            // The sound toggle on the pause panel works too.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySoundButton));
+            yield return null;
+            Assert.IsFalse(_app.SoundOn);
+            Assert.IsTrue(_app.AudioMuted);
+            Assert.AreEqual("SOUND: OFF", _app.Hud.OverlaySoundButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySoundButton));
+            yield return null;
+            Assert.IsTrue(_app.SoundOn);
+            Assert.AreEqual("SOUND: ON", _app.Hud.OverlaySoundButton.Label.text);
+
+            // RESUME returns to the board and taps work again.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return null;
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.IsFalse(_app.Paused);
+            _app.PressAt(CellToScreen(_app, cell));
+            yield return null;
+            Assert.AreEqual(1, _app.Session.TapsUsed, "taps work again after RESUME");
+
+            // Pause again (re-enable the button, which the tile-tap helper hid) and press NEW RUN.
+            _app.Hud.PauseButton.Rect.gameObject.SetActive(true);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.IsTrue(_app.Paused);
+            int rescues = _app.RescuesUsed;
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton));
+            yield return null;
+            yield return null;
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.IsFalse(_app.Paused);
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Session.TapsUsed, "NEW RUN from the pause panel restarts the run");
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(rescues, _app.RescuesUsed);
+
+            // Pause -> MAIN MENU leaves the run.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton));
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.IsTrue(_app.Menu.Visible);
+            Assert.IsFalse(_app.Hud.gameObject.activeSelf);
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.IsNull(_app.Board, "leaving to the main menu destroys the board");
+
+            // Escape pauses and resumes a run.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PlayButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            _app.PressEscapeForTests();
+            yield return null;
+            Assert.IsTrue(_app.Paused);
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            _app.PressEscapeForTests();
+            yield return null;
+            Assert.IsFalse(_app.Paused);
+            Assert.IsFalse(_app.OverlayVisible);
+        }
+
+        [UnityTest]
+        public IEnumerator GameOver_MainMenu_ShowsProfileStats_AndResetProgressClearsThem()
+        {
+            yield return Setup(1, Seed);
+            BoomLevel cfg1 = LevelGenerator.Generate(Seed, 1);
+            BoomSession sim1 = new BoomSession(cfg1);
+            int pts1, bonus1, chain1;
+            ReplayPlanWithChain(sim1, out pts1, out bonus1, out chain1);
+
+            SetHudButtons(_app, false);
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitForRound(_app, 2);
+            Assert.AreEqual(pts1, _app.CommittedScore);
+            Assert.AreEqual(2, _app.BestLevel, "reaching level 2 updates the best level");
+            Assert.AreEqual(1, _app.BoardsCleared);
+            Assert.AreEqual(chain1, _app.BestChain, "best chain of the run matches the replay");
+            Assert.Greater(chain1, 0);
+            Assert.AreEqual(3, _app.RescuesLeft);
+
+            // Fail round 2 on purpose, decline the rescue -> game over panel.
+            BoomLevel cfg2 = LevelGenerator.Generate(Seed, 2);
+            List<int> waste = WasteSequence(cfg2, cfg2.TapBudget);
+            Assert.AreEqual(cfg2.TapBudget, waste.Count, "the board must allow wasting the whole budget");
+            foreach (int c in waste) yield return PressCell(_app, c);
+            yield return WaitOverlay(_app);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton)); // END RUN
+            yield return new WaitForSecondsRealtime(0.3f);
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, _app.OverlayKind);
+            Assert.AreEqual("MAIN MENU", _app.Hud.OverlaySecondaryButton.Label.text);
+            Assert.IsTrue(_app.Hud.OverlaySecondaryButton.Rect.gameObject.activeInHierarchy);
+            Assert.IsTrue(FindText(_app, "PanelScore").text.Contains("Reached level 2"));
+            Assert.IsTrue(FindText(_app, "PanelScore").text.Contains("1 board cleared"), "panel score: " + FindText(_app, "PanelScore").text);
+            Assert.IsTrue(FindText(_app, "PanelLine2").text.Contains("NEW BEST!"));
+            Assert.AreEqual(1, _app.GamesPlayed, "a finished run counts as a game");
+            Assert.AreEqual(pts1, _app.Best);
+            Assert.AreEqual(2, _app.BestLevel);
+
+            // MAIN MENU on the game-over panel: profile stats are shown on the title screen.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton));
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.IsTrue(_app.Menu.Visible);
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+            Assert.AreEqual(pts1.ToString(), FindText(_app, "MenuBestScoreValue").text);
+            Assert.AreEqual("2", FindText(_app, "MenuBestLevelValue").text);
+            Assert.AreEqual("1", FindText(_app, "MenuRunsValue").text);
+
+            // Settings -> reset progress (two presses) clears the profile.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.SettingsButton));
+            yield return null;
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ResetButton));
+            yield return null;
+            Assert.AreEqual(pts1.ToString(), FindText(_app, "MenuBestScoreValue").text, "one press must not reset anything yet");
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ResetButton));
+            yield return null;
+            Assert.AreEqual("0", FindText(_app, "MenuBestScoreValue").text);
+            Assert.AreEqual("0", FindText(_app, "MenuBestLevelValue").text);
+            Assert.AreEqual("0", FindText(_app, "MenuRunsValue").text);
+            Assert.AreEqual(0, _app.Best);
+            Assert.AreEqual(0, _app.BestLevel);
+            Assert.AreEqual(0, _app.GamesPlayed);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.SettingsCloseButton));
+            yield return null;
+
+            // A new run from the menu starts clean, with the cleared best in the HUD.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PlayButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.AreEqual(0, _app.Best);
+            Assert.AreEqual("0", FindText(_app, "BestValue").text);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(0, _app.RescuesUsed);
+            Assert.AreEqual(3, _app.RescuesLeft);
+            Assert.AreEqual("LEVEL 1", FindText(_app, "Level").text);
+            Assert.IsFalse(_app.OverlayVisible);
+        }
+
+        // ------------------------------------------------------------------ guided tutorial + playtest log
+
+        [UnityTest]
+        public IEnumerator Tutorial_FirstPlay_GuidesThreeSteps_ThenContinuesNormalRun()
+        {
+            yield return EnsureApp();
+            SetHudButtons(_app, true);
+            _app.ResetBestForTests();
+            _app.SetTutorialDoneForTests(false);
+            _app.Telemetry.ClearMemory();
+            _app.ShowMainMenu();
+            yield return null;
+
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PlayButton)); // first PLAY of a fresh profile -> tutorial run
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsTrue(_app.TutorialActive, "first PLAY starts the guided tutorial");
+            Assert.AreEqual(0, _app.TutorialStep);
+            int target = LevelGenerator.TutorialTargetCell;
+            Assert.AreEqual(target, _app.TutorialTarget);
+            Assert.AreSame(HexShape.ForRadius(2), _app.Level.Shape, "the tutorial board is the classic 19-cell hexagon");
+            Assert.AreEqual(19, _app.Level.CellCount);
+            Assert.IsTrue(_app.Hud.TutorialCardVisible);
+            Assert.AreEqual("TAP THE GEM", FindText(_app, "TutorialTitle").text);
+            Assert.AreEqual("Every tap lowers its number by 1", FindText(_app, "TutorialSub").text);
+            Assert.IsTrue(_app.Hud.TutorialSkipButton.Rect.gameObject.activeInHierarchy);
+            Assert.AreEqual(2, _app.Session.RemainingAt(target));
+
+            // The regular HUD helpers (hint, skip, zoom) are ignored during the tutorial.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.HintButton));
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.SkipButton));
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.ZoomInButton));
+            yield return null;
+            Assert.AreEqual(1, _app.RoundNumber, "SKIP is ignored during the tutorial");
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+            Assert.AreEqual(1f, _app.Zoom, 0.001f);
+            Assert.AreEqual(string.Empty, FindText(_app, "HintText").text);
+
+            // Taps on other gems are ignored (the arrow just wiggles): nothing is consumed.
+            SetHudButtons(_app, false);
+            int other = target == 0 ? 1 : 0;
+            yield return PressCell(_app, other);
+            Assert.AreEqual(0, _app.Session.TapsUsed, "only the highlighted gem reacts during the tutorial");
+            Assert.AreEqual(0, _app.TutorialStep);
+            Assert.AreEqual(2, _app.Session.RemainingAt(target));
+
+            // Step 1: the first tap lowers the 2-gem to 1 and the card asks for a second tap.
+            yield return PressCell(_app, target);
+            Assert.AreEqual(1, _app.Session.TapsUsed);
+            Assert.AreEqual(1, _app.Session.RemainingAt(target));
+            Assert.AreEqual(1, _app.TutorialStep);
+            Assert.IsTrue(_app.TutorialActive);
+            Assert.AreEqual("TAP IT AGAIN", FindText(_app, "TutorialTitle").text);
+            Assert.AreEqual("At 0 it bursts and hits every neighbour by 1", FindText(_app, "TutorialSub").text);
+
+            // Another gem is still ignored while the arrow points at the highlighted one.
+            yield return PressCell(_app, other);
+            Assert.AreEqual(1, _app.Session.TapsUsed);
+
+            // Step 2: the second tap bursts the gem into a 19-gem chain that clears the board.
+            yield return PressCell(_app, target);
+            Assert.AreEqual(2, _app.Session.TapsUsed);
+            Assert.AreEqual(2, _app.TutorialStep);
+            Assert.IsTrue(_app.IsBusy, "the chain reaction is playing");
+            Assert.AreEqual("CHAIN REACTION!", FindText(_app, "TutorialTitle").text);
+            Assert.IsFalse(_app.Hud.TutorialSkipButton.Rect.gameObject.activeInHierarchy, "no skip while the chain plays");
+            int score1 = _app.Score;
+            Assert.Greater(score1, 0);
+
+            // When the next board drops, the tutorial is done and the SAME run continues.
+            yield return WaitForRound(_app, 2);
+            Assert.IsFalse(_app.TutorialActive);
+            Assert.IsTrue(_app.TutorialDone);
+            Assert.IsFalse(_app.Hud.TutorialCardVisible);
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+            Assert.AreEqual(score1, _app.CommittedScore, "tutorial board points were banked");
+            Assert.AreEqual(1, _app.Streak, "clearing the tutorial board starts the streak");
+            Assert.AreEqual(19, _app.BestChain, "the tutorial chain bursts 19 gems in one tap");
+            Assert.AreEqual("LEVEL 2", FindText(_app, "Level").text);
+
+            string[] log = _app.Telemetry.Events;
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"tutorial_start\"")), "tutorial_start logged");
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"tutorial_step\"") && e.Contains("\"step\":2")), "tutorial_step 2 logged");
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"tutorial_done\"")), "tutorial_done logged");
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"run_start\"") && e.Contains("\"tutorial\":true")), "tutorial run_start logged");
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"board_clear\"") && e.Contains("\"round\":1")), "board_clear logged");
+
+            // The next NEW RUN is a normal run (the tutorial never comes back).
+            SetHudButtons(_app, true);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.RestartButton));
+            yield return null;
+            yield return null;
+            Assert.IsFalse(_app.TutorialActive, "tutorial is not repeated");
+            Assert.IsFalse(_app.Hud.TutorialCardVisible);
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.IsTrue(_app.TutorialDone);
+        }
+
+        [UnityTest]
+        public IEnumerator Tutorial_SkipButton_StartsNormalRun_AndLaterRunsSkipTheTutorial()
+        {
+            yield return EnsureApp();
+            SetHudButtons(_app, true);
+            _app.ResetBestForTests();
+            _app.SetTutorialDoneForTests(false);
+            _app.Telemetry.ClearMemory();
+            _app.ShowMainMenu();
+            yield return null;
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PlayButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.TutorialActive);
+            Assert.AreEqual(1, _app.RoundNumber);
+
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.TutorialSkipButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsFalse(_app.TutorialActive, "skipping leaves the tutorial");
+            Assert.IsTrue(_app.TutorialDone);
+            Assert.IsFalse(_app.Hud.TutorialCardVisible);
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+            Assert.AreEqual(0, _app.Score);
+            Assert.IsNotNull(_app.Board);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"tutorial_skip\"")), "tutorial_skip logged");
+
+            // A new run from the HUD now starts a normal game straight away.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.RestartButton));
+            yield return null;
+            yield return null;
+            Assert.IsFalse(_app.TutorialActive, "the tutorial is not repeated after it was skipped");
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+        }
+
+        [UnityTest]
+        public IEnumerator Telemetry_RecordsRescueFlow_RunEnd_AndSerializesFields()
+        {
+            // Kv builds a JSON fragment with escaped strings, invariant numbers and booleans.
+            Assert.AreEqual("\"a\":\"x\\\"y\",\"n\":5,\"f\":1.5,\"b\":true", BoomTelemetry.Kv("a", "x\"y", "n", 5, "f", 1.5f, "b", true));
+
+            yield return Setup(1, Seed);
+            SetHudButtons(_app, false);
+            _app.Telemetry.ClearMemory();
+            _app.NewRun(Seed, 1); // fresh run_start + board_start for this log window
+            yield return null;
+            BoomLevel cfg = _app.Session.Level;
+
+            // Fail the board on purpose -> rescue offered, ad watched, rescue granted.
+            List<int> waste = WasteSequence(cfg, cfg.TapBudget);
+            foreach (int c in waste) yield return PressCell(_app, c);
+            yield return WaitOverlay(_app);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return WaitAdAndRescue(_app);
+            Assert.AreEqual(1, _app.RescuesUsed);
+
+            // Waste the rescue taps too -> second rescue offered, decline it -> game over.
+            yield return WasteLive(_app, cfg.RescueTaps);
+            Assert.IsTrue(_app.Session.IsFailed, "the rescue taps are not enough when they are wasted");
+            yield return WaitOverlay(_app);
+            Assert.AreEqual(BoomHud.OverlayKind.Rescue, _app.OverlayKind);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton)); // END RUN
+            yield return new WaitForSecondsRealtime(0.3f);
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, _app.OverlayKind);
+
+            string[] log = _app.Telemetry.Events;
+            Assert.Greater(log.Length, 8, "the log window should hold the whole flow");
+            foreach (string line in log)
+            {
+                Assert.IsTrue(line.StartsWith("{") && line.EndsWith("}"), "every event is a JSON object: " + line);
+                Assert.IsTrue(line.Contains("\"t\":\"") && line.Contains("\"e\":\""), "every event has a timestamp and a name: " + line);
+            }
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"run_start\"")), "run_start");
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"board_start\"") && e.Contains("\"cells\":" + cfg.CellCount)), "board_start with cell count");
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"board_fail\"") && e.Contains("\"pending_lost\":0")), "board_fail");
+            Assert.AreEqual(2, log.Count(e => e.Contains("\"e\":\"rescue_offer\"")), "two rescue offers (1/2 and 2/2)");
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"rescue_ad\"")), "rescue_ad");
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"rescue_grant\"") && e.Contains("\"taps_granted\":" + cfg.RescueTaps)), "rescue_grant");
+            Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"rescue_decline\"")), "rescue_decline");
+            string runEnd = log.FirstOrDefault(e => e.Contains("\"e\":\"run_end\""));
+            Assert.IsNotNull(runEnd, "run_end logged");
+            Assert.IsTrue(runEnd.Contains("\"cause\":\"end_run\""), "run_end cause: " + runEnd);
+            Assert.IsTrue(runEnd.Contains("\"score\":0"), "run_end score: " + runEnd);
+            Assert.IsTrue(runEnd.Contains("\"round\":1"), "run_end round: " + runEnd);
+            Assert.IsTrue(runEnd.Contains("\"tutorial_run\":false"), "run_end tutorial flag: " + runEnd);
+            Assert.IsTrue(runEnd.Contains("\"rescues_offered\":2"), "run_end rescue offers: " + runEnd);
+        }
+
+        [UnityTest]
+        public IEnumerator PinchZoom_TwoFingerPan_And_FocusLossAutoPause_Work()
+        {
+            yield return Setup(1, Seed);
+            SetHudButtons(_app, false);
+            Assert.AreEqual(1f, _app.Zoom, 0.001f);
+
+            // Two fingers spreading apart (distance x2) zoom in; no tap is produced.
+            _app.PinchForTests(new Vector2(200f, 200f), new Vector2(400f, 200f), new Vector2(100f, 200f), new Vector2(500f, 200f));
+            yield return new WaitForSecondsRealtime(0.25f);
+            Assert.Greater(_app.Zoom, 1.8f, "pinching out zooms in");
+            Assert.LessOrEqual(_app.Zoom, BoomApp.MaxZoom + 0.001f);
+            Assert.AreEqual(0, _app.Session.TapsUsed, "a pinch never taps");
+
+            // Two-finger drag (midpoint moves right and down, distance grows a bit): pan + more zoom.
+            Vector2 mid = new Vector2(300f, 250f);
+            Vector2 mid2 = new Vector2(420f, 280f);
+            _app.PinchForTests(mid + new Vector2(-80f, 0f), mid + new Vector2(80f, 0f),
+                mid2 + new Vector2(-100f, 0f), mid2 + new Vector2(100f, 0f));
+            yield return new WaitForSecondsRealtime(0.25f);
+            Assert.Greater(_app.Zoom, 2.0f);
+            Assert.Greater(_app.Pan.x, 10f, "a two-finger drag pans the zoomed board");
+            Assert.Greater(_app.Pan.y, 1f, "vertical two-finger drag pans too");
+
+            // Zooming below 1x clamps to the fit view and snaps the pan back to the centre.
+            _app.PinchForTests(new Vector2(-150f, 200f), new Vector2(150f, 200f), new Vector2(-40f, 200f), new Vector2(40f, 200f));
+            yield return new WaitForSecondsRealtime(0.25f);
+            Assert.AreEqual(1f, _app.Zoom, 0.01f);
+            Assert.AreEqual(Vector2.zero, _app.Pan, "zooming out to 1x resets the pan");
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+
+            // Losing focus during a live run auto-pauses it (and does not resume on its own).
+            _app.NotifyFocusLostForTests();
+            yield return null;
+            Assert.IsTrue(_app.Paused, "losing focus pauses the run");
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            Assert.AreEqual("PAUSED", FindText(_app, "PanelTitle").text);
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton)); // RESUME
+            yield return null;
+            Assert.IsFalse(_app.Paused);
+            Assert.IsFalse(_app.OverlayVisible);
+
+            // Focus loss while a dialog is already open must not stack another pause or reset it.
+            _app.NotifyFocusLostForTests();
+            yield return null;
+            Assert.IsTrue(_app.Paused);
+            _app.NotifyFocusLostForTests();
+            yield return null;
+            Assert.IsTrue(_app.Paused);
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+
+            // Losing focus in the menu or while an ad plays does nothing.
+            _app.ShowMainMenu();
+            yield return null;
+            _app.NotifyFocusLostForTests();
+            yield return null;
+            Assert.IsFalse(_app.OverlayVisible, "focus loss in the menu does not open a dialog");
+        }
+
+        [UnityTest]
+        public IEnumerator Layout_TextsFitSlots_AndUseARealFont()
+        {
+            yield return Setup(5, Seed);
+            foreach (Text t in _app.GetComponentsInChildren<Text>(true))
+            {
+                Assert.IsNotNull(t.font, "text has no font: " + t.name);
+            }
+
+            Text rule1 = FindText(_app, "Rule1");
+            Text rule2 = FindText(_app, "Rule2");
+            Text score = FindText(_app, "Score");
+            Text special = FindText(_app, "SpecialRule");
+            Assert.IsNotNull(rule1); Assert.IsNotNull(rule2); Assert.IsNotNull(score); Assert.IsNotNull(special);
+            Assert.LessOrEqual(rule1.preferredWidth, 1030f, "rule line 1 overflows: " + rule1.preferredWidth);
+            Assert.LessOrEqual(rule2.preferredWidth, 1030f, "rule line 2 overflows: " + rule2.preferredWidth);
+            Assert.IsTrue(special.text.Length > 0);
+            Assert.LessOrEqual(special.preferredWidth, 1040f, "special rule line overflows: " + special.preferredWidth);
+
+            // Longest score line: big score plus streak.
+            _app.Hud.SetScore(1234560, 9);
+            Assert.LessOrEqual(score.preferredWidth, 1010f, "score + streak line overflows: " + score.text);
+
+            // Hint line on a big board.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.HintButton));
+            yield return null;
+            Text hint = FindText(_app, "HintText");
+            Assert.IsTrue(hint.text.StartsWith("HINT"));
+            Assert.LessOrEqual(hint.preferredWidth, 1010f, "hint text overflows: " + hint.text);
+
+            // Overlay lines: rescue and game over (driven directly through the HUD for layout only).
+            _app.Hud.ShowRescue(34, 42, 12, 1234560, 8, "Rescue 1 / 2");
+            yield return null;
+            Assert.LessOrEqual(FindText(_app, "PanelLine1").preferredWidth, 800f);
+            Assert.LessOrEqual(FindText(_app, "PanelLine2").preferredWidth, 800f);
+            Assert.LessOrEqual(FindText(_app, "PanelScore").preferredWidth, 800f);
+            Assert.LessOrEqual(_app.Hud.OverlayButton.Label.preferredWidth, 600f, "rescue primary label overflows");
+            Assert.LessOrEqual(_app.Hud.OverlaySecondaryButton.Label.preferredWidth, 600f);
+
+            _app.Hud.ShowGameOver(1234560, 1234560, true, 24, 23, 46);
+            yield return null;
+            CheckFits(FindText(_app, "PanelLine1"), 800f, "big final score");
+            CheckFits(FindText(_app, "PanelLine2"), 800f, "best line");
+            CheckFits(FindText(_app, "PanelScore"), 800f, "game over stats line");
+            CheckFits(_app.Hud.OverlayButton.Label, 600f, "PLAY AGAIN label");
+            CheckFits(_app.Hud.OverlaySecondaryButton.Label, 600f, "game over MAIN MENU label");
+
+            // Game over with REPLAY + SHARE + MAIN MENU, and the Daily variants.
+            _app.Hud.ShowGameOver(1234560, 1234560, true, 24, 23, 46, null, 46);
+            yield return null;
+            CheckFits(_app.Hud.OverlayTertiaryButton.Label, 180f, "REPLAY xN label");
+            CheckFits(_app.Hud.OverlayShareButton.Label, 180f, "SHARE small label");
+            CheckFits(_app.Hud.OverlaySecondaryButton.Label, 180f, "MAIN MENU small label");
+            _app.Hud.ShowGameOver(1234560, 1234560, true, 24, 23, 46, "DAILY DONE", 0, "NEXT TRY  •  2 LEFT");
+            yield return null;
+            CheckFits(FindText(_app, "PanelTitle"), 800f, "DAILY DONE title");
+            CheckFits(_app.Hud.OverlayButton.Label, 600f, "NEXT TRY label");
+            _app.Hud.ShowGameOver(1234560, 1234560, true, 24, 23, 46, "DAILY DONE", 0, "PLAY ENDLESS");
+            yield return null;
+            CheckFits(_app.Hud.OverlayButton.Label, 600f, "PLAY ENDLESS label");
+
+            // Pause panel with the longest plausible numbers.
+            _app.Hud.ShowPause(24, 1234560, 9, 1234560, 3, true);
+            yield return null;
+            CheckFits(FindText(_app, "PanelTitle"), 800f, "pause title");
+            CheckFits(FindText(_app, "PanelLine1"), 800f, "pause line 1");
+            CheckFits(FindText(_app, "PanelLine2"), 800f, "pause line 2");
+            CheckFits(FindText(_app, "PanelScore"), 800f, "pause rescues line");
+            CheckFits(_app.Hud.OverlayButton.Label, 600f, "RESUME label");
+            CheckFits(_app.Hud.OverlaySecondaryButton.Label, 288f, "pause MAIN MENU half button");
+            CheckFits(_app.Hud.OverlayTertiaryButton.Label, 288f, "pause NEW RUN half button");
+            CheckFits(_app.Hud.OverlaySoundButton.Label, 600f, "pause SOUND label");
+            _app.Hud.HideOverlay();
+            yield return null;
+
+            // Guided tutorial card (worst-case strings) + onboarding tip / replay card / toasts.
+            _app.Hud.ShowTutorialCard("CHAIN REACTION!", "At 0 it bursts and hits every neighbour by 1", true);
+            yield return null;
+            CheckFits(FindText(_app, "TutorialTitle"), 640f, "tutorial title");
+            CheckFits(FindText(_app, "TutorialSub"), 640f, "tutorial subtitle");
+            CheckFits(_app.Hud.TutorialSkipButton.Label, 108f, "tutorial SKIP label");
+            _app.Hud.ShowTutorialCard("GOLD ×2 BOMBS", "They hit every neighbour TWICE when they burst", false);
+            yield return null;
+            CheckFits(FindText(_app, "TutorialTitle"), 640f, "bomb tip title");
+            CheckFits(FindText(_app, "TutorialSub"), 640f, "bomb tip subtitle");
+            _app.Hud.ShowTutorialCard("GREY STONES", "Grey stones never burst and block the chain", false);
+            yield return null;
+            CheckFits(FindText(_app, "TutorialSub"), 640f, "stone tip subtitle");
+            _app.Hud.ShowTutorialCard("REPLAY  •  BEST CHAIN ×46", "Round 99  —  tap to skip", false);
+            yield return null;
+            CheckFits(FindText(_app, "TutorialTitle"), 640f, "replay card title");
+            CheckFits(FindText(_app, "TutorialSub"), 640f, "replay card subtitle");
+            _app.Hud.HideTutorialCard();
+            _app.Hud.ShowAchievementToast("MEGA CHAIN ×20", "Burst 20 gems with one tap");
+            yield return null;
+            CheckFits(FindText(_app, "ToastTitle"), 740f, "toast title");
+            CheckFits(FindText(_app, "ToastText"), 740f, "toast text");
+            _app.Hud.ClearToasts();
+            CheckFits(_app.Menu.ExportButton.Label, 600f, "EXPORT STATS label");
+            _app.Menu.SetExportLabel(true);
+            CheckFits(_app.Menu.ExportButton.Label, 600f, "OPENED STATS FOLDER label");
+            _app.Menu.SetExportLabel(false);
+            CheckFits(FindText(_app, "SettingsVersion"), 760f, "settings version");
+
+            // A real board number is a digit 1..4.
+            Text number = FindText(_app, "Number");
+            Assert.IsNotNull(number);
+            Assert.IsTrue(number.text == "1" || number.text == "2" || number.text == "3" || number.text == "4");
+
+            // ---- menu + cards layout (texts exist in the hierarchy even while the menu is hidden)
+            CheckFits(FindText(_app, "TitleBoom"), 376f, "title CHAIN");
+            CheckFits(FindText(_app, "TitleChain"), 316f, "title OKU");
+            CheckFits(FindText(_app, "Tagline"), 1000f, "tagline");
+            CheckFits(FindText(_app, "PlayButtonText"), 560f, "PLAY label");
+            CheckFits(_app.Menu.HowToButton.Label, 430f, "HOW TO PLAY label");
+            CheckFits(_app.Menu.SettingsButton.Label, 430f, "SETTINGS label");
+            CheckFits(FindText(_app, "MenuBestScoreValue"), 270f, "menu best score value");
+            CheckFits(FindText(_app, "MenuFooter"), 900f, "menu footer");
+            CheckFits(FindText(_app, "MenuTipLine"), 900f, "menu tip line");
+            CheckFits(_app.Menu.DailyButton.Label, 560f, "DAILY CHALLENGE label");
+            _app.Menu.SetDaily("DONE  •  BEST 12,345,678  •  NEXT IN 23:59:59");
+            CheckFits(FindText(_app, "DailyInfoText"), 570f, "worst-case daily info (done)");
+            _app.Menu.SetDaily("3 TRIES LEFT  •  BEST 12,345,678  •  STREAK 14");
+            CheckFits(FindText(_app, "DailyInfoText"), 570f, "worst-case daily info (tries)");
+            _app.Menu.SetDaily("1 TRY LEFT  •  BEST 12,345,678  •  STREAK 14");
+            CheckFits(FindText(_app, "DailyInfoText"), 570f, "worst-case daily info (last try)");
+            CheckFits(_app.Menu.ProfileButton.Label, 610f, "PROFILE label");
+            CheckFits(FindText(_app, "HowToTitle"), 900f, "how-to title");
+            for (int i = 1; i <= 5; i++)
+            {
+                Text head = FindText(_app, "HowToHead" + i);
+                CheckFits(head, 760f, "how-to headline " + i);
+                Text sub = FindText(_app, "HowToSub" + i);
+                Assert.IsNotNull(sub, "how-to paragraph " + i);
+                Assert.LessOrEqual(sub.preferredHeight, 92f, "how-to paragraph " + i + " wraps into too many lines: " + sub.preferredHeight);
+            }
+            CheckFits(_app.Menu.HowToCloseButton.Label, 460f, "GOT IT label");
+            CheckFits(FindText(_app, "SettingsTitle"), 800f, "settings title");
+            CheckFits(FindText(_app, "SettingsSoundLabel"), 450f, "sound label");
+            CheckFits(FindText(_app, "SettingsSoundNote"), 450f, "sound note");
+            CheckFits(FindText(_app, "SettingsVibrationLabel"), 450f, "vibration label");
+            CheckFits(FindText(_app, "SettingsVibrationNote"), 450f, "vibration note");
+            CheckFits(_app.Menu.VibrationButton.Label, 240f, "vibration ON/OFF label");
+            CheckFits(FindText(_app, "SettingsResetNote"), 760f, "reset note");
+            CheckFits(_app.Menu.SettingsCloseButton.Label, 600f, "BACK label");
+            _app.Menu.SetResetConfirm(true);
+            CheckFits(_app.Menu.ResetButton.Label, 620f, "TAP AGAIN TO CONFIRM label");
+            _app.Menu.SetResetConfirm(false);
+            CheckFits(_app.Menu.ResetButton.Label, 620f, "RESET PROGRESS label");
+            CheckFits(FindText(_app, "SettingsVersion"), 760f, "settings version");
+
+            // ---- PROFILE page: extended stats, last-10 bars, 18 achievements, 6 theme chips
+            _app.ShowMainMenu();
+            yield return null;
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ProfileButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            Assert.AreEqual(BoomMenu.MenuPage.Profile, _app.Menu.Page);
+            _app.Menu.SetProfile(
+                new[] { "12,345,678", "999", "999", "99999", "99999", "14", "12,345,678", "18/18" },
+                new[] { 1234560, 999999, 1, 500, 42, 7, 3, 0, 0, 0 }, ulong.MaxValue, 0, ulong.MaxValue,
+                "LOCKED  •  Reach a 14-day Daily streak");
+            yield return null;
+            CheckFits(FindText(_app, "ProfileTitle"), 800f, "profile title");
+            for (int i = 0; i < 8; i++) CheckFits(FindText(_app, "ProfileStatValue" + i), 206f, "profile stat value " + i);
+            CheckFits(FindText(_app, "ProfileAchHeader"), 900f, "profile achievements header");
+            CheckFits(FindText(_app, "ProfileThemeNote"), 930f, "profile theme note");
+            CheckFits(FindText(_app, "ProfileRecentCaption"), 900f, "profile recent caption");
+            CheckFits(FindText(_app, "ProfileFoot"), 880f, "profile footer");
+            CheckFits(_app.Menu.ProfileCloseButton.Label, 400f, "profile BACK label");
+            for (int i = 0; i < BoomAchievements.Count; i++)
+            {
+                CheckFits(FindText(_app, "ProfileAch" + i), 424f, "achievement title " + i);
+                CheckFits(FindText(_app, "ProfileAchDesc" + i), 424f, "achievement description " + i);
+            }
+            _app.Menu.SetProfile(
+                new[] { "12,345,678", "999", "999", "99999", "99999", "14", "12,345,678", "18/18" },
+                new int[0], 0UL, 0, 1UL, "MIDNIGHT equipped  •  tap an unlocked theme to switch");
+            for (int i = 0; i < BoomThemes.Count; i++) CheckFits(_app.Menu.ThemeButton(i).Label, 142f, "theme chip " + BoomThemes.All[i].Name);
+            CheckFits(FindText(_app, "ProfileThemeNote"), 930f, "profile theme note (equipped)");
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ProfileCloseButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+        }
+
+        // ------------------------------------------------------------------ alpha 0.7: daily, onboarding, replay, share
+
+        /// <summary>Wastes the whole board budget on purpose, then waits for the game-over panel.</summary>
+        private static IEnumerator FailBoardAndWaitGameOver(BoomApp app, bool declineRescue = false)
+        {
+            SetHudButtons(app, false);
+            BoomLevel cfg = app.Level;
+            List<int> waste = WasteSequence(cfg, cfg.TapBudget);
+            Assert.AreEqual(cfg.TapBudget, waste.Count, "the board must allow wasting the whole budget");
+            foreach (int c in waste) yield return PressCell(app, c);
+            yield return WaitOverlay(app);
+            if (declineRescue && app.OverlayKind == BoomHud.OverlayKind.Rescue)
+            {
+                app.PressAt(ButtonCenterToScreen(app.Hud.OverlaySecondaryButton)); // END RUN
+                yield return new WaitForSecondsRealtime(0.3f);
+            }
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, app.OverlayKind,
+                app.DailyMode ? "a Daily out-of-taps board goes straight to game over" : "declining the rescue ends the run");
+            yield return new WaitForSecondsRealtime(0.05f);
+        }
+
+        [UnityTest]
+        public IEnumerator Daily_Challenge_ThreeTries_Streak_Share_Themes_AndVibration()
+        {
+            yield return EnsureApp();
+            SetHudButtons(_app, true);
+            _app.ResetBestForTests();
+            _app.SetTodayForTests(20261225);
+            _app.Telemetry.ClearMemory();
+            _app.ShowMainMenu();
+            yield return null;
+
+            Assert.IsTrue(_app.MusicActive, "procedural ambient music runs while sound is on");
+            Assert.AreEqual("DAILY CHALLENGE", _app.Menu.DailyButton.Label.text);
+            StringAssert.Contains("3 TRIES LEFT", _app.Menu.DailyInfoText);
+            Assert.IsTrue(_app.Menu.DailyButton.Rect.gameObject.activeInHierarchy);
+
+            // Tap DAILY CHALLENGE: date-seeded run, no tutorial, 3 tries.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.DailyButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsTrue(_app.DailyMode);
+            Assert.IsFalse(_app.TutorialActive, "Daily never runs the guided tutorial");
+            Assert.AreEqual(DailyChallenge.SeedFor(20261225), _app.RunSeed, "Daily uses the date seed");
+            Assert.AreEqual("DAILY 1", FindText(_app, "Level").text);
+
+            // Pause panel: daily wording (no rescues); sound toggle mutes and resumes the music too.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            StringAssert.Contains("leaving ends this try", FindText(_app, "PanelScore").text);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySoundButton));
+            yield return null;
+            Assert.IsFalse(_app.SoundOn);
+            Assert.IsFalse(_app.MusicActive, "music stops when sound is muted");
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySoundButton));
+            yield return null;
+            Assert.IsTrue(_app.SoundOn);
+            Assert.IsTrue(_app.MusicActive, "music resumes when sound is back on");
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton)); // RESUME
+            yield return null;
+            Assert.IsFalse(_app.OverlayVisible);
+
+            // Attempt 1 fails: no rescue ad, straight to the Daily panel; the streak starts at 1.
+            yield return FailBoardAndWaitGameOver(_app);
+            Assert.AreEqual("DAILY DONE", FindText(_app, "PanelTitle").text);
+            Assert.AreEqual(1, _app.DailyUsed);
+            Assert.AreEqual(2, _app.DailyAttemptsLeft);
+            Assert.AreEqual(1, _app.DailyStreakAlive);
+            Assert.AreEqual("NEXT TRY  •  2 LEFT", _app.Hud.OverlayButton.Label.text);
+            Assert.IsTrue(_app.Hud.OverlayShareButton.Rect.gameObject.activeInHierarchy);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"daily_end\"") && e.Contains("\"used\":1")), "daily_end logged");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"achievement\"") && e.Contains("daily_1")), "finishing a Daily unlocks DAILY PLAYER");
+            Assert.AreEqual(1UL << 15, _app.Achievements & (1UL << 15));
+
+            // SHARE builds the daily message and logs it.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayShareButton));
+            yield return null;
+            Assert.IsNotNull(_app.LastShareText);
+            StringAssert.Contains("Chainoku Daily", _app.LastShareText);
+            StringAssert.Contains("Dec 25", _app.LastShareText);
+            StringAssert.Contains("Tries used: 1/3", _app.LastShareText);
+            StringAssert.Contains("Daily streak 1", _app.LastShareText);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"share\"") && e.Contains("\"daily\":true")), "share logged");
+            Assert.IsTrue(_app.Hud.ToastQueueLength >= 1, "share shows toast feedback");
+
+            // NEXT TRY -> attempt 2 -> fail -> NEXT TRY -> attempt 3 -> fail.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.DailyMode, "NEXT TRY stays in the Daily Challenge");
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(1, _app.DailyUsed, "attempt 2 is only counted once it ends");
+            yield return FailBoardAndWaitGameOver(_app);
+            Assert.AreEqual(2, _app.DailyUsed);
+            Assert.AreEqual("NEXT TRY  •  1 LEFT", _app.Hud.OverlayButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.DailyMode);
+            Assert.AreEqual(2, _app.DailyUsed, "attempt 3 is counted when it ends");
+            yield return FailBoardAndWaitGameOver(_app);
+            Assert.AreEqual(0, _app.DailyAttemptsLeft);
+            Assert.AreEqual(3, _app.DailyUsed);
+            Assert.AreEqual(1, _app.DailyStreakAlive, "three tries on one day count as one streak day");
+            Assert.AreEqual("PLAY ENDLESS", _app.Hud.OverlayButton.Label.text, "after the third try the primary button leaves Daily");
+
+            // PLAY ENDLESS starts a normal run.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsFalse(_app.DailyMode);
+            Assert.IsFalse(_app.TutorialActive);
+            Assert.AreEqual("LEVEL 1", FindText(_app, "Level").text);
+
+            // Back to the menu: the Daily button shows DONE + countdown and refuses to start.
+            _app.ShowMainMenu();
+            yield return null;
+            StringAssert.Contains("DONE", _app.Menu.DailyInfoText);
+            StringAssert.Contains("NEXT IN", _app.Menu.DailyInfoText);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.DailyButton));
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen, "no Daily tries left -> the button does not start a run");
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+
+            // Next day: attempts reset, the alive streak keeps yesterday's 1.
+            _app.SetTodayForTests(20261226);
+            yield return null;
+            StringAssert.Contains("3 TRIES LEFT", _app.Menu.DailyInfoText);
+            StringAssert.Contains("STREAK 1", _app.Menu.DailyInfoText);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.DailyButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.DailyMode);
+            Assert.AreEqual(DailyChallenge.SeedFor(20261226), _app.RunSeed, "a new day has a new daily seed");
+            yield return FailBoardAndWaitGameOver(_app);
+            Assert.AreEqual(2, _app.DailyStreakAlive, "playing two days in a row makes a 2-day streak");
+            Assert.AreEqual(2, _app.DailyBestStreakLifetime);
+
+            // Back to the menu, open PROFILE: stats, achievement and the unlocked SUNSET theme.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton)); // MAIN MENU
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ProfileButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            Assert.AreEqual(BoomMenu.MenuPage.Profile, _app.Menu.Page);
+            StringAssert.Contains("1 / 18", FindText(_app, "ProfileAchHeader").text);
+            Assert.AreEqual("4", FindText(_app, "ProfileStatValue4").text, "4 finished runs are shown in PROFILE");
+            Assert.AreEqual("2", FindText(_app, "ProfileStatValue5").text, "daily streak stat");
+            Assert.AreEqual("1/18", FindText(_app, "ProfileStatValue7").text, "achievements stat");
+            Assert.IsTrue(BoomThemes.IsUnlocked(1, _app.UnlockedThemes), "a 2-day streak unlocks SUNSET");
+            Assert.IsFalse(BoomThemes.IsUnlocked(2, _app.UnlockedThemes), "the 3-day streak theme is still locked");
+            Assert.AreEqual(0, _app.ThemeId);
+
+            // Locked theme: tapping explains the requirement and changes nothing.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ThemeButton(2)));
+            yield return null;
+            Assert.AreEqual(0, _app.ThemeId, "a locked theme cannot be equipped");
+            StringAssert.Contains("LOCKED", _app.Menu.ThemeNoteText);
+            StringAssert.Contains("3-day", _app.Menu.ThemeNoteText);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"theme_locked\"")));
+
+            // Unlocked theme: SUNSET is applied, the canvas is rebuilt and PROFILE reopens with the new palette.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ThemeButton(1)));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(1, _app.ThemeId);
+            Assert.AreEqual(BoomThemes.All[1].Tile1, BoomPalette.Tile1Hot, "the SUNSET palette is live");
+            Assert.AreEqual(BoomThemes.All[1].Gold, BoomPalette.Gold);
+            Assert.IsTrue(_app.Menu.Visible);
+            Assert.AreEqual(BoomMenu.MenuPage.Profile, _app.Menu.Page, "PROFILE reopens after the rebuild");
+            StringAssert.Contains("SUNSET equipped", FindText(_app, "ProfileThemeNote").text);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"theme\"") && e.Contains("SUNSET")));
+            Assert.IsNotNull(FindText(_app, "ProfileTitle"), "the rebuilt canvas has the profile page");
+
+            // Switch back to MIDNIGHT (always unlocked).
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ThemeButton(0)));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(0, _app.ThemeId);
+            Assert.AreEqual(BoomThemes.All[0].Tile1, BoomPalette.Tile1Hot, "MIDNIGHT palette restored");
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ProfileCloseButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+
+            // SETTINGS -> VIBRATION toggle.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.SettingsButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            Assert.IsTrue(_app.VibrationOn);
+            Assert.AreEqual("ON", _app.Menu.VibrationButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.VibrationButton));
+            yield return null;
+            Assert.IsFalse(_app.VibrationOn, "tapping VIBRATION switches it off");
+            Assert.AreEqual("OFF", _app.Menu.VibrationButton.Label.text);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"vibration\"") && e.Contains("\"on\":false")), "vibration toggle logged");
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.VibrationButton));
+            yield return null;
+            Assert.IsTrue(_app.VibrationOn);
+            Assert.AreEqual("ON", _app.Menu.VibrationButton.Label.text);
+        }
+
+        [UnityTest]
+        public IEnumerator Onboarding_WarmupAfterTutorial_Share_AndBestChainReplay()
+        {
+            yield return EnsureApp();
+            SetHudButtons(_app, true);
+            _app.ResetBestForTests();
+            _app.SetTipsUnseenForTests();
+            _app.SetTutorialDoneForTests(false);
+            _app.Telemetry.ClearMemory();
+            _app.ShowMainMenu();
+            yield return null;
+
+            // First PLAY: guided tutorial -> 19-gem chain clears the board.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PlayButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.TutorialActive);
+            SetHudButtons(_app, false);
+            int target = LevelGenerator.TutorialTargetCell;
+            yield return PressCell(_app, target);
+            yield return PressCell(_app, target);
+            yield return WaitForRound(_app, 2);
+
+            // Board 2 of the first run is the clean hand-made warmup hexagon, not a random silhouette.
+            BoomLevel warmup = LevelGenerator.GenerateWarmup();
+            BoomLevel lvl2 = _app.Level;
+            Assert.AreEqual(19, lvl2.CellCount);
+            Assert.AreEqual(0, lvl2.BombCount);
+            Assert.AreEqual(0, lvl2.StoneCount);
+            Assert.IsTrue(lvl2.Shape.Equals(HexShape.ForRadius(2)), "the warmup board is the classic hexagon");
+            CollectionAssert.AreEqual(warmup.Thresholds, lvl2.Thresholds, "the warmup board matches LevelGenerator.GenerateWarmup()");
+            Assert.AreEqual(warmup.TapBudget, lvl2.TapBudget);
+            Assert.AreEqual(4, lvl2.PlannedTaps);
+            Assert.AreEqual(7, lvl2.TapBudget);
+            Assert.IsTrue(_app.TutorialDone);
+            Assert.AreEqual(1, _app.Streak);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"board_start\"") && e.Contains("\"warmup\":true")), "warmup board_start logged");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"tip\"") && e.Contains("\"kind\":\"streak\"")), "the one-time streak tip fires after the tutorial clear");
+            Assert.IsTrue(_app.Hud.ToastQueueLength >= 1, "the streak toast is queued/shown on the warmup board");
+
+            // Fail the warmup board on purpose, decline the rescue -> GAME OVER with a REPLAY option for the 19-chain.
+            yield return FailBoardAndWaitGameOver(_app, true);
+            Assert.AreEqual(1, _app.LastGameOver.BoardsCleared);
+            Assert.AreEqual(19, _app.LastGameOver.BestChain);
+            Assert.AreEqual(19, _app.LastGameOver.ReplayChain);
+            Assert.IsTrue(_app.Hud.OverlayTertiaryButton.Rect.gameObject.activeInHierarchy);
+            Assert.AreEqual("REPLAY ×19", _app.Hud.OverlayTertiaryButton.Label.text);
+            Assert.AreEqual("PLAY AGAIN", _app.Hud.OverlayButton.Label.text);
+
+            // Achievements from the tutorial chain are already unlocked (and only those).
+            Assert.IsTrue((_app.Achievements & (1UL << 0)) != 0, "FIRST CLEAR");
+            Assert.IsTrue((_app.Achievements & (1UL << 1)) != 0, "CHAIN ×5");
+            Assert.IsTrue((_app.Achievements & (1UL << 2)) != 0, "CHAIN ×10");
+            Assert.IsTrue((_app.Achievements & (1UL << 3)) != 0, "CHAIN ×15");
+            Assert.IsTrue((_app.Achievements & (1UL << 4)) == 0, "19 gems is not MEGA CHAIN ×20");
+
+            // SHARE posts the run summary (dialogs are skipped in batch; the text is captured).
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayShareButton));
+            yield return null;
+            Assert.IsNotNull(_app.LastShareText);
+            StringAssert.Contains("Chainoku", _app.LastShareText);
+            StringAssert.Contains("Best chain ×19", _app.LastShareText);
+            StringAssert.Contains("1 board cleared", _app.LastShareText);
+            StringAssert.Contains("Level 2", _app.LastShareText);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"share\"") && e.Contains("\"daily\":false")), "run share logged");
+            Assert.IsTrue(_app.Hud.ToastQueueLength >= 1, "share gives toast feedback");
+            _app.Hud.ClearToasts();
+
+            // REPLAY ×19: rebuilds board 1, fast-forwards the first tap, then replays the 19-gem chain.
+            int score = _app.Score, games = _app.GamesPlayed, boards = _app.BoardsCleared, best = _app.Best;
+            ulong ach = _app.Achievements;
+            Assert.Greater(score, 0);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton));
+            yield return null;
+            Assert.IsTrue(_app.Replaying, "replay started");
+            Assert.IsFalse(_app.OverlayVisible, "the game-over panel is hidden during the replay");
+            Assert.IsTrue(_app.Hud.TutorialCardVisible);
+            StringAssert.Contains("REPLAY", FindText(_app, "TutorialTitle").text);
+            StringAssert.Contains("×19", FindText(_app, "TutorialTitle").text);
+            Assert.AreEqual("1 / " + _app.Session.TapBudget, FindText(_app, "TapsValue").text, "the first tap was fast-forwarded");
+            Assert.AreEqual(1, _app.Session.TapsUsed);
+            Assert.AreEqual(1, _app.Session.RemainingAt(target), "the marked gem shows 1 before the replay tap");
+            Assert.AreEqual(19, _app.Session.Level.CellCount);
+            float wait = 0f;
+            while (_app.Replaying && wait < 10f)
+            {
+                wait += Time.unscaledDeltaTime;
+                yield return null;
+            }
+            Assert.IsFalse(_app.Replaying, "the replay finished on its own");
+            Assert.IsTrue(_app.OverlayVisible, "the game-over panel came back");
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, _app.OverlayKind);
+            Assert.AreEqual(2, _app.Session.TapsUsed, "replay = fast-forwarded tap + the replayed chain tap");
+            Assert.IsTrue(_app.Session.IsSolved, "the replayed chain cleared the tutorial board again");
+            Assert.AreEqual(score, _app.Score, "replay never changes the score");
+            Assert.AreEqual(games, _app.GamesPlayed, "replay never counts as a game");
+            Assert.AreEqual(boards, _app.BoardsCleared, "replay never changes run stats");
+            Assert.AreEqual(best, _app.Best);
+            Assert.AreEqual(ach, _app.Achievements, "replay never unlocks achievements again");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"replay\"") && e.Contains("\"chain\":19")), "replay logged");
+            Assert.AreEqual("REPLAY ×19", _app.Hud.OverlayTertiaryButton.Label.text, "the panel still offers the replay");
+
+            // A second replay can be skipped with a tap: straight back to the panel, no stat change.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton));
+            yield return null;
+            Assert.IsTrue(_app.Replaying);
+            _app.PressAt(new Vector2(10f, 10f));
+            yield return null;
+            Assert.IsFalse(_app.Replaying, "any tap skips the replay");
+            Assert.IsTrue(_app.OverlayVisible);
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, _app.OverlayKind);
+            Assert.AreEqual(games, _app.GamesPlayed);
+
+            // MAIN MENU: the first run's result is in the profile strip.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton));
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.AreEqual(score.ToString(), FindText(_app, "MenuBestScoreValue").text);
+            Assert.AreEqual("2", FindText(_app, "MenuBestLevelValue").text);
+            Assert.AreEqual("1", FindText(_app, "MenuRunsValue").text);
+        }
+
+        [UnityTest]
+        public IEnumerator Onboarding_OneTimeTips_ForBombs_Stones_AndStreak()
+        {
+            yield return EnsureApp();
+            SetHudButtons(_app, true);
+            _app.ResetBestForTests();
+            _app.SetTipsUnseenForTests();
+            _app.Telemetry.ClearMemory();
+
+            // Rounds 3-4 always have gold ×2 bombs: the first bomb board shows the bomb tip.
+            BoomLevel r3 = LevelGenerator.Generate(Seed, 3);
+            Assert.Greater(r3.BombCount, 0, "tier 3-4 has bombs");
+            Assert.AreEqual(0, r3.StoneCount);
+            _app.NewRun(Seed, 3);
+            yield return null;
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.IsTrue(_app.Hud.TutorialCardVisible, "the first bomb board shows the bomb tip");
+            Assert.AreEqual("GOLD ×2 BOMBS", FindText(_app, "TutorialTitle").text);
+            StringAssert.Contains("TWICE", FindText(_app, "TutorialSub").text);
+            Assert.IsFalse(_app.TutorialActive, "tips never block normal taps");
+            Assert.IsFalse(_app.Hud.TutorialSkipButton.Rect.gameObject.activeInHierarchy, "the tip card has no SKIP button");
+            Assert.AreEqual(1, _app.Telemetry.Events.Count(e => e.Contains("\"e\":\"tip\"") && e.Contains("\"kind\":\"bomb\"")), "bomb tip logged once");
+            Assert.IsFalse(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"tip\"") && e.Contains("\"kind\":\"stone\"")));
+
+            // Second bomb board: the tip is not repeated and the card is gone.
+            _app.Telemetry.ClearMemory();
+            _app.NewRun(Seed, 4);
+            yield return null;
+            Assert.IsFalse(_app.Hud.TutorialCardVisible, "the bomb tip is one-time");
+            Assert.IsFalse(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"tip\"")), "no tip the second time");
+
+            // Rounds 5-6 always have stones: the first stone board shows the stone tip.
+            _app.NewRun(Seed, 5);
+            yield return null;
+            Assert.IsTrue(_app.Hud.TutorialCardVisible, "the first stone board shows the stone tip");
+            Assert.AreEqual("GREY STONES", FindText(_app, "TutorialTitle").text);
+            StringAssert.Contains("block the chain", FindText(_app, "TutorialSub").text);
+            Assert.AreEqual(1, _app.Telemetry.Events.Count(e => e.Contains("\"e\":\"tip\"") && e.Contains("\"kind\":\"stone\"")), "stone tip logged");
+            _app.Telemetry.ClearMemory();
+            _app.NewRun(Seed, 6);
+            yield return null;
+            Assert.IsFalse(_app.Hud.TutorialCardVisible, "the stone tip is one-time too");
+            Assert.IsFalse(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"tip\"")), "no tip the second time");
+
+            // One-time streak tip after the first cleared board of a normal run.
+            _app.ResetBestForTests();
+            _app.SetTipsUnseenForTests();
+            _app.NewRun(Seed, 1);
+            yield return null;
+            _app.Telemetry.ClearMemory();
+            SetHudButtons(_app, false);
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitForRound(_app, 2);
+            Assert.AreEqual(1, _app.Streak);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"tip\"") && e.Contains("\"kind\":\"streak\"")), "the first clear explains the streak bonus");
+            Assert.IsTrue(_app.Hud.ToastQueueLength >= 1, "the streak tip is a toast");
+            Assert.IsFalse(_app.Hud.TutorialCardVisible, "the streak tip never uses the big tutorial card");
+
+            // Clearing another board does not repeat it.
+            _app.Telemetry.ClearMemory();
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitForRound(_app, 3);
+            Assert.AreEqual(2, _app.Streak);
+            Assert.IsFalse(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"tip\"") && e.Contains("\"kind\":\"streak\"")), "the streak tip fires only once");
+        }
+    }
+}
