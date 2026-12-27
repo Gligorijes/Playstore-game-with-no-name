@@ -150,6 +150,16 @@ namespace BoomChain.Tests
             yield return null;
         }
 
+        /// <summary>Presses NEW RUN on the pause panel and confirms the "DISCARD SAVED RUN?" dialog.</summary>
+        private static IEnumerator PressPauseNewRunConfirmed(BoomApp app)
+        {
+            app.PressAt(ButtonCenterToScreen(app.Hud.OverlayTertiaryButton));
+            yield return null;
+            Assert.IsTrue(app.ConfirmVisible, "NEW RUN must ask before discarding the saved run");
+            app.PressAt(ButtonCenterToScreen(app.Confirm.ConfirmButton));
+            yield return null;
+        }
+
         private static Text FindText(BoomApp app, string name)
         {
             foreach (Text t in app.GetComponentsInChildren<Text>(true))
@@ -762,8 +772,7 @@ namespace BoomChain.Tests
             yield return null;
             Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
             Assert.AreEqual("NEW RUN", _app.Hud.OverlayTertiaryButton.Label.text);
-            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton)); // NEW RUN
-            yield return null;
+            yield return PressPauseNewRunConfirmed(_app);
             yield return null;
             Assert.AreEqual(1, _app.RoundNumber, "NEW RUN restarts at round 1");
             Assert.AreEqual(0, _app.Session.TapsUsed);
@@ -1106,8 +1115,7 @@ namespace BoomChain.Tests
             yield return null;
             Assert.IsTrue(_app.Paused);
             int rescues = _app.RescuesUsed;
-            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton));
-            yield return null;
+            yield return PressPauseNewRunConfirmed(_app);
             yield return null;
             Assert.IsFalse(_app.OverlayVisible);
             Assert.IsFalse(_app.Paused);
@@ -1314,8 +1322,11 @@ namespace BoomChain.Tests
             _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
             yield return null;
             Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            // The tutorial run is never saved, so there is nothing to discard: NEW RUN starts at once.
+            Assert.IsFalse(_app.SavedRunAvailable);
             _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton)); // NEW RUN
             yield return null;
+            Assert.IsFalse(_app.ConfirmVisible, "a tutorial run has no saved run, so no discard confirmation is needed");
             yield return null;
             Assert.IsFalse(_app.TutorialActive, "tutorial is not repeated");
             Assert.IsFalse(_app.Hud.TutorialCardVisible);
@@ -1354,12 +1365,11 @@ namespace BoomChain.Tests
             Assert.IsNotNull(_app.Board);
             Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"tutorial_skip\"")), "tutorial_skip logged");
 
-            // A new run from PAUSE now starts a normal game straight away.
+            // A new run from PAUSE now starts a normal game (after the discard confirm).
             _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
             yield return null;
             Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
-            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton)); // NEW RUN
-            yield return null;
+            yield return PressPauseNewRunConfirmed(_app);
             yield return null;
             Assert.IsFalse(_app.OverlayVisible);
             Assert.IsFalse(_app.TutorialActive, "the tutorial is not repeated after it was skipped");
@@ -1722,6 +1732,22 @@ namespace BoomChain.Tests
             _app.Menu.SetPuzzlesInfo("36 / 36 STARS", "NEXT: PUZZLE 12");
             CheckFits(FindText(_app, "PuzzleInfoText"), 270f, "puzzle info line 1");
             CheckFits(FindText(_app, "PuzzleInfoText2"), 270f, "puzzle info line 2");
+            // Discard-saved-run dialog: title, worst-case summary and both buttons fit.
+            _app.Confirm.Show("DISCARD SAVED RUN?", "WEEKLY 5/5  \u2022  SCORE 12,345,678", "Starting WEEKLY GAUNTLET deletes this saved run.", "DISCARD & START", "KEEP RUN");
+            yield return null;
+            Assert.IsTrue(_app.Confirm.Visible);
+            CheckFits(FindText(_app, "ConfirmTitle"), 860f, "confirm title");
+            CheckFits(FindText(_app, "ConfirmSummary"), 840f, "confirm summary (worst case)");
+            CheckFits(FindText(_app, "ConfirmMessage"), 820f, "confirm message");
+            Assert.LessOrEqual(FindText(_app, "ConfirmMessage").preferredHeight, 98f, "confirm message wraps into at most two lines");
+            CheckFits(_app.Confirm.ConfirmButton.Label, 720f, "DISCARD & START label");
+            CheckFits(_app.Confirm.CancelButton.Label, 720f, "KEEP RUN label");
+            _app.Confirm.Show("DISCARD SAVED RUN?", "LEVEL 999  \u2022  SCORE 12,345,678", "Starting DAILY CHALLENGE deletes this saved run.", "DISCARD & START", "KEEP RUN");
+            yield return null;
+            CheckFits(FindText(_app, "ConfirmSummary"), 840f, "confirm summary (endless worst case)");
+            CheckFits(FindText(_app, "ConfirmMessage"), 820f, "confirm message (daily)");
+            _app.Confirm.Hide();
+            Assert.IsFalse(_app.Confirm.Visible);
             CheckFits(_app.Menu.ProfileButton.Label, 610f, "PROFILE label");
             CheckFits(FindText(_app, "HowToTitle"), 900f, "how-to title");
             for (int i = 1; i <= 5; i++)
@@ -2837,14 +2863,22 @@ namespace BoomChain.Tests
             Assert.AreEqual(2, _app.RoundNumber);
             Assert.IsTrue(_app.SavedRunAvailable);
 
-            // Simulated kill again: CONTINUE now shows round 2 with the banked score; NEW RUN discards it.
+            // Simulated kill again: CONTINUE now shows round 2 with the banked score; NEW RUN asks, then discards it.
             _app.SimulateAppRestartForTests();
             yield return null;
             StringAssert.Contains("LEVEL 2", _app.Menu.ContinueSubText);
             StringAssert.Contains(_app.CommittedScore.ToString("N0"), _app.Menu.ContinueSubText);
             _app.PressAt(ButtonCenterToScreen(_app.Menu.NewRunButton));
             yield return null;
+            Assert.IsTrue(_app.ConfirmVisible, "NEW RUN asks before discarding the saved run");
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.IsTrue(_app.SavedRunAvailable, "nothing is discarded before the confirmation");
+            Assert.AreEqual("DISCARD SAVED RUN?", _app.Confirm.TitleText);
+            StringAssert.Contains("LEVEL 2", _app.Confirm.SummaryText);
+            _app.PressAt(ButtonCenterToScreen(_app.Confirm.ConfirmButton));
             yield return null;
+            yield return null;
+            Assert.IsFalse(_app.ConfirmVisible);
             Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
             Assert.AreEqual(1, _app.RoundNumber);
             Assert.AreEqual(0, _app.Score);
@@ -2898,6 +2932,468 @@ namespace BoomChain.Tests
             Assert.AreEqual(1, _app.DailyUsed);
             Assert.IsTrue(_app.Menu.PlayButton.Rect.gameObject.activeInHierarchy, "with no saved run the menu shows the plain PLAY button again");
             Assert.IsFalse(_app.Menu.ContinueButton.Rect.gameObject.activeInHierarchy);
+        }
+
+        // ------------------------------------------------------------------ alpha 0.12.1: saved-run fixes
+
+        [UnityTest]
+        public IEnumerator SavedRun_KillOnLastTap_ReopensRescueOffer_InsteadOfRefundingTap()
+        {
+            yield return EnsureApp();
+            _app.ResetBestForTests();
+            _app.SetTodayForTests(20261225);
+            _app.ShowMainMenu();
+            yield return null;
+            _app.NewRun(Seed, 1);
+            yield return null;
+            yield return null;
+            SetHudButtons(_app, false);
+
+            BoomLevel cfg = _app.Level;
+            List<int> waste = WasteSequence(cfg, cfg.TapBudget);
+            Assert.AreEqual(cfg.TapBudget, waste.Count);
+            for (int i = 0; i < waste.Count - 1; i++)
+            {
+                yield return PressCell(_app, waste[i]);
+                Assert.IsFalse(_app.IsBusy, "non-burst taps settle immediately");
+            }
+            Assert.AreEqual(cfg.TapBudget - 1, _app.Session.TapsUsed);
+            Assert.IsFalse(_app.Session.IsOver);
+
+            // Final tap: press it and "kill" the app in the same frame, before FailSequence can show the overlay.
+            _app.PressAt(CellToScreen(_app, waste[waste.Count - 1]));
+            Assert.AreEqual(cfg.TapBudget, _app.Session.TapsUsed);
+            Assert.IsTrue(_app.Session.IsFailed);
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            Assert.IsTrue(_app.InMenu);
+            Assert.IsTrue(_app.SavedRunAvailable, "the snapshot after the last tap is kept");
+            StringAssert.StartsWith("LEVEL 1", _app.Menu.ContinueSubText);
+
+            // CONTINUE: the spent tap stays spent and the rescue offer reopens.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ContinueButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.AreEqual(cfg.TapBudget, _app.Session.TapsUsed, "CONTINUE must not refund the final tap");
+            Assert.IsTrue(_app.Session.IsFailed, "the restored board has no taps left");
+            Assert.AreEqual(0, _app.Session.TapsLeft);
+            Assert.AreEqual(BoomHud.OverlayKind.Rescue, _app.OverlayKind, "the rescue offer reopens instead of a free extra tap");
+            Assert.AreEqual("WATCH AD   +" + cfg.RescueTaps + " TAPS", _app.Hud.OverlayButton.Label.text);
+            Assert.IsTrue(_app.SavedRunAvailable, "a failed board with a rescue offer is still resumable");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"run_continue\"") && e.Contains("\"failed\":true")),
+                "run_continue records that the restored board failed");
+
+            // Killing the app again at the rescue offer reopens the same offer (never a free tap).
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ContinueButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Rescue, _app.OverlayKind);
+            Assert.AreEqual(cfg.TapBudget, _app.Session.TapsUsed);
+            Assert.AreEqual(0, _app.Session.TapsLeft);
+
+            // WATCH AD grants the rescue taps and keeps the run resumable with them.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return WaitAdAndRescue(_app);
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.IsFalse(_app.Session.IsOver, "after the rescue the run continues");
+            Assert.AreEqual(cfg.RescueTaps, _app.Session.TapsLeft);
+            Assert.AreEqual(cfg.RescueTaps, _app.Session.ExtraTaps);
+            Assert.IsTrue(_app.SavedRunAvailable);
+        }
+
+        [UnityTest]
+        public IEnumerator SavedRun_KillAfterRescue_KeepsExtraTaps_AndBoardStaysPlayable()
+        {
+            yield return EnsureApp();
+            _app.ResetBestForTests();
+            _app.SetTodayForTests(20261225);
+            _app.ShowMainMenu();
+            yield return null;
+            _app.NewRun(Seed, 1);
+            yield return null;
+            yield return null;
+            SetHudButtons(_app, false);
+            BoomLevel cfg = _app.Level;
+
+            // Fail the board and take the rescue through the simulated ad.
+            List<int> waste = WasteSequence(cfg, cfg.TapBudget);
+            Assert.AreEqual(cfg.TapBudget, waste.Count);
+            foreach (int c in waste) yield return PressCell(_app, c);
+            yield return WaitOverlay(_app, 6f);
+            Assert.AreEqual(BoomHud.OverlayKind.Rescue, _app.OverlayKind);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return WaitAdAndRescue(_app);
+            Assert.AreEqual(cfg.TapBudget, _app.Session.TapsUsed);
+            Assert.AreEqual(cfg.TapBudget + cfg.RescueTaps, _app.Session.TapBudget);
+            Assert.AreEqual(cfg.RescueTaps, _app.Session.TapsLeft);
+            Assert.AreEqual(cfg.RescueTaps, _app.Session.ExtraTaps);
+
+            // Pick a rescue-tap cell that does not clear the board, and simulate it independently.
+            int tapCell = -1;
+            TapOutcome tapped = null;
+            BoomSession reference = null;
+            for (int c = 0; c < cfg.CellCount; c++)
+            {
+                BoomSession sim = new BoomSession(cfg);
+                sim.GrantExtraTaps(cfg.RescueTaps);
+                foreach (int w in waste) sim.Tap(w);
+                if (sim.RemainingAt(c) <= 0) continue;
+                TapOutcome o = sim.Tap(c);
+                if (o != null && !o.Solved)
+                {
+                    tapCell = c;
+                    tapped = o;
+                    reference = sim;
+                    break;
+                }
+            }
+            Assert.GreaterOrEqual(tapCell, 0, "a non-clearing rescue tap must exist");
+            Assert.IsFalse(_app.Session.IsOver);
+
+            yield return PressCell(_app, tapCell);
+            if (_app.IsBusy) yield return WaitTapSettled(_app);
+            Assert.AreEqual(cfg.TapBudget + 1, _app.Session.TapsUsed, "one rescue tap was spent");
+            Assert.AreEqual(tapped.PointsGained, _app.PendingScore);
+            CollectionAssert.AreEqual(reference.Remaining, _app.Session.Remaining);
+            Assert.IsFalse(_app.OverlayVisible);
+
+            // Kill the app and CONTINUE: the granted rescue taps must be re-granted BEFORE the taps are replayed.
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            Assert.IsTrue(_app.SavedRunAvailable);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ContinueButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.AreEqual(cfg.RescueTaps, _app.Session.ExtraTaps, "the rescue taps are restored");
+            Assert.AreEqual(cfg.TapBudget + cfg.RescueTaps, _app.Session.TapBudget);
+            Assert.AreEqual(cfg.TapBudget + 1, _app.Session.TapsUsed, "the rescue tap spent before the kill is replayed");
+            Assert.AreEqual(cfg.RescueTaps - 1, _app.Session.TapsLeft);
+            Assert.IsFalse(_app.Session.IsOver, "the restored board is not locked out of taps");
+            Assert.IsFalse(_app.OverlayVisible, "no rescue offer is needed after the continue");
+            Assert.AreEqual(tapped.PointsGained, _app.PendingScore, "pending points of the rescue tap are rebuilt");
+            CollectionAssert.AreEqual(reference.Remaining, _app.Session.Remaining, "the restored board matches the reference simulation");
+            Assert.AreEqual((cfg.TapBudget + 1) + " / " + (cfg.TapBudget + cfg.RescueTaps), FindText(_app, "TapsValue").text);
+
+            // The restored board accepts taps: the next tap advances the tap counter immediately.
+            int nextCell = _app.Session.GetHint(out int nextOpt);
+            Assert.GreaterOrEqual(nextCell, 0);
+            Assert.Greater(nextOpt, 0);
+            _app.PressAt(CellToScreen(_app, nextCell));
+            Assert.AreEqual(cfg.TapBudget + 2, _app.Session.TapsUsed, "the board is playable after CONTINUE");
+            yield return null;
+            if (_app.IsBusy) yield return WaitTapSettled(_app);
+        }
+
+        [UnityTest]
+        public IEnumerator SavedRun_DailyLastTapKill_EndsTheTry_WithoutRefundOrRescue()
+        {
+            yield return EnsureApp();
+            _app.ResetBestForTests();
+            _app.SetTodayForTests(20261225);
+            _app.ShowMainMenu();
+            yield return null;
+            _app.Telemetry.ClearMemory();
+
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.DailyButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.DailyMode);
+            Assert.AreEqual(1, _app.DailyUsed);
+            Assert.IsFalse(_app.ConfirmVisible, "no confirmation is needed when there is no saved run");
+            SetHudButtons(_app, false);
+
+            BoomLevel cfg = _app.Level;
+            List<int> waste = WasteSequence(cfg, cfg.TapBudget);
+            Assert.AreEqual(cfg.TapBudget, waste.Count);
+            for (int i = 0; i < waste.Count - 1; i++) yield return PressCell(_app, waste[i]);
+            Assert.AreEqual(cfg.TapBudget - 1, _app.Session.TapsUsed);
+
+            // Last tap, then kill in the same frame.
+            _app.PressAt(CellToScreen(_app, waste[waste.Count - 1]));
+            Assert.IsTrue(_app.Session.IsFailed);
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            Assert.IsTrue(_app.SavedRunAvailable);
+            StringAssert.StartsWith("DAILY 1", _app.Menu.ContinueSubText);
+
+            // CONTINUE restores the failed board and settles the Daily attempt: DAILY DONE, no rescue, no refunded tap.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ContinueButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.AreEqual(cfg.TapBudget, _app.Session.TapsUsed, "the final tap stays spent in Daily too");
+            Assert.IsTrue(_app.Session.IsFailed);
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, _app.OverlayKind, "Daily out of taps ends on the game-over panel");
+            Assert.AreEqual("DAILY DONE", FindText(_app, "PanelTitle").text);
+            Assert.AreEqual(1, _app.DailyUsed, "the try is neither refunded nor spent twice");
+            Assert.AreEqual(2, _app.DailyAttemptsLeft);
+            Assert.IsFalse(_app.SavedRunAvailable, "a settled Daily run has nothing left to continue");
+            Assert.AreEqual(1, _app.Telemetry.Events.Count(e => e.Contains("\"e\":\"run_end\"") && e.Contains("\"daily\":true") && e.Contains("\"cause\":\"out_of_taps\"")),
+                "the settled Daily run logs exactly one run_end");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"daily_end\"") && e.Contains("\"used\":1")));
+        }
+
+        [UnityTest]
+        public IEnumerator SavedRun_ConfirmBeforeDiscard_CancelAndEscapeKeepIt_ConfirmSwitchesMode()
+        {
+            yield return EnsureApp();
+            _app.ResetBestForTests();
+            _app.SetTodayForTests(20261225);
+            _app.ShowMainMenu();
+            yield return null;
+            _app.Telemetry.ClearMemory();
+            _app.NewRun(Seed, 1);
+            yield return null;
+            yield return null;
+            SetHudButtons(_app, false);
+            int tapCell = WasteSequence(_app.Level, 1)[0];
+            yield return PressCell(_app, tapCell);
+            yield return WaitTapSettled(_app);
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            Assert.IsTrue(_app.SavedRunAvailable);
+            Assert.IsTrue(_app.Menu.ContinueButton.Rect.gameObject.activeInHierarchy);
+
+            // DAILY while a run is waiting: asks first, consumes nothing.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.DailyButton));
+            yield return null;
+            Assert.IsTrue(_app.ConfirmVisible, "DAILY asks before discarding the saved run");
+            Assert.AreEqual("DISCARD SAVED RUN?", _app.Confirm.TitleText);
+            StringAssert.Contains("LEVEL 1", _app.Confirm.SummaryText);
+            StringAssert.Contains("SCORE 0", _app.Confirm.SummaryText);
+            Assert.AreEqual("Starting DAILY CHALLENGE deletes this saved run.", _app.Confirm.MessageText);
+            Assert.AreEqual("DISCARD & START", _app.Confirm.ConfirmButton.Label.text);
+            Assert.AreEqual("KEEP RUN", _app.Confirm.CancelButton.Label.text);
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.IsTrue(_app.Menu.Visible);
+            Assert.AreEqual(0, _app.DailyUsed, "the Daily try is not spent while the dialog is open");
+            Assert.IsTrue(_app.SavedRunAvailable);
+
+            // The dialog is modal: a tap on another menu card is swallowed.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.WeeklyButton));
+            yield return null;
+            Assert.IsTrue(_app.ConfirmVisible, "the dialog stays open");
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.IsFalse(_app.WeeklyMode);
+            Assert.AreEqual(0, _app.WeeklyUsed);
+
+            // Escape cancels and keeps the saved run.
+            _app.PressEscapeForTests();
+            yield return null;
+            Assert.IsFalse(_app.ConfirmVisible);
+            Assert.IsTrue(_app.SavedRunAvailable);
+            Assert.IsTrue(_app.Menu.ContinueButton.Rect.gameObject.activeInHierarchy);
+            StringAssert.StartsWith("LEVEL 1", _app.Menu.ContinueSubText);
+            Assert.IsFalse(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"daily_open\"")), "a cancelled press does not log daily_open");
+
+            // WEEKLY -> KEEP RUN keeps everything as well.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.WeeklyButton));
+            yield return null;
+            Assert.IsTrue(_app.ConfirmVisible);
+            Assert.AreEqual("Starting WEEKLY GAUNTLET deletes this saved run.", _app.Confirm.MessageText);
+            _app.PressAt(ButtonCenterToScreen(_app.Confirm.CancelButton));
+            yield return null;
+            Assert.IsFalse(_app.ConfirmVisible);
+            Assert.AreEqual(0, _app.WeeklyUsed);
+            Assert.IsTrue(_app.SavedRunAvailable);
+
+            // NEW RUN -> confirm discards the old run and starts a fresh endless run.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.NewRunButton));
+            yield return null;
+            Assert.IsTrue(_app.ConfirmVisible, "NEW RUN asks before discarding the saved run");
+            StringAssert.Contains("LEVEL 1", _app.Confirm.SummaryText);
+            Assert.AreEqual("A NEW RUN starts fresh and deletes this saved run.", _app.Confirm.MessageText);
+            _app.PressAt(ButtonCenterToScreen(_app.Confirm.ConfirmButton));
+            yield return null;
+            yield return null;
+            Assert.IsFalse(_app.ConfirmVisible);
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsFalse(_app.DailyMode);
+            Assert.IsFalse(_app.WeeklyMode);
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(0, _app.Session.TapsUsed, "the fresh run starts clean");
+
+            // Kill again: the fresh run is saved; DAILY -> confirm really starts Daily and replaces it.
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            StringAssert.StartsWith("LEVEL 1", _app.Menu.ContinueSubText);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.DailyButton));
+            yield return null;
+            Assert.IsTrue(_app.ConfirmVisible);
+            _app.PressAt(ButtonCenterToScreen(_app.Confirm.ConfirmButton));
+            yield return null;
+            yield return null;
+            Assert.IsFalse(_app.ConfirmVisible);
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsTrue(_app.DailyMode);
+            Assert.AreEqual(1, _app.DailyUsed, "the confirmed Daily start spends its try");
+            Assert.AreEqual(DailyChallenge.SeedFor(20261225), _app.RunSeed);
+            Assert.AreEqual(1, _app.Telemetry.Events.Count(e => e.Contains("\"e\":\"daily_open\"")), "daily_open is logged once, on the confirmed start");
+
+            // Kill Daily: CONTINUE would resume Daily, but WEEKLY -> confirm replaces it.
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            StringAssert.StartsWith("DAILY 1", _app.Menu.ContinueSubText);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.WeeklyButton));
+            yield return null;
+            Assert.IsTrue(_app.ConfirmVisible);
+            StringAssert.StartsWith("DAILY 1", _app.Confirm.SummaryText);
+            Assert.AreEqual("Starting WEEKLY GAUNTLET deletes this saved run.", _app.Confirm.MessageText);
+            _app.PressAt(ButtonCenterToScreen(_app.Confirm.ConfirmButton));
+            yield return null;
+            yield return null;
+            Assert.IsFalse(_app.ConfirmVisible);
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsTrue(_app.WeeklyMode);
+            Assert.IsFalse(_app.DailyMode);
+            Assert.AreEqual(1, _app.WeeklyUsed, "the confirmed Weekly start spends its try");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"weekly_open\"") && e.Contains("\"week\":20261221")));
+        }
+
+        [UnityTest]
+        public IEnumerator SavedRun_PlayingPuzzle_KeepsTheSavedRun_AndLeavingReturnsToIt()
+        {
+            yield return EnsureApp();
+            _app.ResetBestForTests();
+            _app.SetTodayForTests(20261225);
+            _app.ShowMainMenu();
+            yield return null;
+            _app.NewRun(Seed, 1);
+            yield return null;
+            yield return null;
+            SetHudButtons(_app, false);
+            int tapCell = WasteSequence(_app.Level, 1)[0];
+            yield return PressCell(_app, tapCell);
+            yield return WaitTapSettled(_app);
+            int expectedPending = _app.PendingScore;
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            Assert.IsTrue(_app.SavedRunAvailable);
+            StringAssert.StartsWith("LEVEL 1", _app.Menu.ContinueSubText);
+
+            // Play puzzle 1 and leave it through PAUSE -> MAIN MENU: the endless run stays saved.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzlesButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzleButton(0)));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsTrue(_app.PuzzleModeOn);
+            Assert.IsTrue(_app.SavedRunAvailable, "starting a puzzle must not clear the saved run");
+
+            SetHudButtons(_app, true);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton)); // MAIN MENU
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.IsTrue(_app.SavedRunAvailable, "leaving a puzzle through MAIN MENU keeps the saved run");
+            Assert.IsTrue(_app.Menu.ContinueButton.Rect.gameObject.activeInHierarchy, "CONTINUE is still offered");
+            StringAssert.StartsWith("LEVEL 1", _app.Menu.ContinueSubText);
+
+            // Play puzzle 1 again, clear it with hint play and leave through the result panel: still kept.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzlesButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzleButton(0)));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.PuzzleModeOn);
+            SetHudButtons(_app, false);
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitOverlay(_app, 8f);
+            Assert.AreEqual(BoomHud.OverlayKind.Puzzle, _app.OverlayKind);
+            Assert.IsTrue(_app.Hud.PuzzleResultSolved);
+            Assert.IsTrue(_app.SavedRunAvailable, "clearing a puzzle keeps the saved run");
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton)); // PUZZLES
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.AreEqual(BoomMenu.MenuPage.Puzzles, _app.Menu.Page);
+            Assert.IsTrue(_app.SavedRunAvailable, "leaving the cleared puzzle keeps the saved run");
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzlesCloseButton));
+            yield return null;
+            Assert.AreEqual(BoomMenu.MenuPage.Main, _app.Menu.Page);
+
+            // CONTINUE resumes the untouched endless run (tap and pending points restored).
+            Assert.IsTrue(_app.Menu.ContinueButton.Rect.gameObject.activeInHierarchy);
+            Assert.IsTrue(_app.SavedRunAvailable);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ContinueButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsFalse(_app.PuzzleModeOn);
+            Assert.IsFalse(_app.DailyMode);
+            Assert.AreEqual(Seed, _app.RunSeed);
+            Assert.AreEqual(1, _app.Session.TapsUsed, "the endless tap made before the puzzle is still there");
+            Assert.AreEqual(expectedPending, _app.PendingScore);
+            Assert.AreEqual(3, _app.PuzzleStarsFor(0), "the clean par clear of puzzle 1 was banked as well");
+        }
+
+        [UnityTest]
+        public IEnumerator PauseNewRun_AsksFirst_CancelKeepsTheRun_ConfirmStartsFresh()
+        {
+            yield return Setup(1, Seed);
+            SetHudButtons(_app, false);
+            int tapCell = WasteSequence(_app.Level, 1)[0];
+            yield return PressCell(_app, tapCell);
+            yield return WaitTapSettled(_app);
+            Assert.IsTrue(_app.SavedRunAvailable);
+
+            SetHudButtons(_app, true);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton)); // NEW RUN
+            yield return null;
+            Assert.IsTrue(_app.ConfirmVisible, "NEW RUN from pause asks before discarding the saved run");
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind, "the pause panel stays underneath as the cancel target");
+            Assert.AreEqual(1, _app.Session.TapsUsed, "no new run starts while the dialog is open");
+
+            // KEEP RUN returns to the pause panel with the run intact.
+            _app.PressAt(ButtonCenterToScreen(_app.Confirm.CancelButton));
+            yield return null;
+            Assert.IsFalse(_app.ConfirmVisible);
+            Assert.IsTrue(_app.Paused);
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            Assert.AreEqual(1, _app.Session.TapsUsed);
+            Assert.AreEqual(0, _app.Score);
+
+            // Escape cancels the dialog first, a second Escape resumes the board.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton));
+            yield return null;
+            Assert.IsTrue(_app.ConfirmVisible);
+            _app.PressEscapeForTests();
+            yield return null;
+            Assert.IsFalse(_app.ConfirmVisible);
+            Assert.IsTrue(_app.Paused);
+            _app.PressEscapeForTests();
+            yield return null;
+            Assert.IsFalse(_app.Paused);
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.AreEqual(1, _app.Session.TapsUsed, "the run survived both cancels");
+
+            // Pause -> NEW RUN -> DISCARD & START begins a clean run.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton));
+            yield return null;
+            Assert.IsTrue(_app.ConfirmVisible);
+            _app.PressAt(ButtonCenterToScreen(_app.Confirm.ConfirmButton));
+            yield return null;
+            yield return null;
+            Assert.IsFalse(_app.ConfirmVisible);
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsFalse(_app.OverlayVisible);
+            Assert.IsFalse(_app.Paused);
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(0, _app.Session.TapsUsed);
         }
 
         /// <summary>Finds a 1-gem whose burst does not clear the whole board (so the round continues after the tap).</summary>

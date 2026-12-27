@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Text;
 using BoomChain.Logic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -49,11 +48,13 @@ namespace BoomChain.View
 
     public sealed class BoomApp : MonoBehaviour
     {
-        public const int MaxStandardRescues = 2; // per run, each costs one rewarded ad
+        public const int MaxStandardRescues = SavedRunCodec.MaxStandardRescues; // per run, each costs one rewarded ad
         public const int MaxRescuesPerRun = 3;   // 2 standard + 1 bonus rescue
         public const float MaxZoom = 2.4f;
-        public const int MaxFreeHints = 3; // free hints per run; more via simulated rewarded ad (not in Daily/Weekly)
-        public const string Version = "0.12.0-alpha";
+        public const int MaxFreeHints = SavedRunCodec.MaxHints; // free hints per run; more via simulated rewarded ad (not in Daily/Weekly)
+        public const string Version = "0.12.1-alpha";
+
+        private enum StartRequest { None, Endless, Daily, Weekly }
         private const float DragThresholdPx = 14f;
         private const string RulesLine1 = "Tap a gem to hit it. At 0 it bursts and hits every neighbour by 1.";
         private const string RulesLine2 = "Clear each board before its taps run out  \u2022  clean clears build your streak";
@@ -137,6 +138,8 @@ namespace BoomChain.View
         private BoomBoardView _board;
         private BoomHud _hud;
         private BoomMenu _menu;
+        private BoomConfirm _confirm;   // modal confirm drawn above both the menu and the HUD
+        private StartRequest _confirmAction = StartRequest.None;
         private ProcAudio _audio;
         private BoomTelemetry _telemetry;
         private bool _devLaunch;
@@ -330,6 +333,8 @@ namespace BoomChain.View
         public BoomBoardView Board { get { return _board; } }
         public BoomHud Hud { get { return _hud; } }
         public BoomMenu Menu { get { return _menu; } }
+        public BoomConfirm Confirm { get { return _confirm; } }
+        public bool ConfirmVisible { get { return _confirm != null && _confirm.Visible; } }
         public bool IsBusy { get { return _busy; } }
         public bool Paused { get { return _paused; } }
         public bool OverlayVisible { get { return _hud != null && _hud.OverlayActive; } }
@@ -612,6 +617,12 @@ namespace BoomChain.View
             _menu.Build();
             _menu.SetEffects(_reduceFx);
 
+            // Modal confirm lives on the canvas root, above both the HUD and the menu.
+            GameObject confirmGo = new GameObject("Confirm", typeof(RectTransform));
+            confirmGo.transform.SetParent(canvasGo.transform, false);
+            _confirm = confirmGo.AddComponent<BoomConfirm>();
+            _confirm.Build();
+
             // Keep the interactive layers inside the phone's safe area (notches, rounded corners, gesture bar).
             _hasSafeArea = false;
             UpdateSafeArea();
@@ -662,19 +673,20 @@ namespace BoomChain.View
 
         // ------------------------------------------------------------------ screens: menu / run
 
-        /// <summary>Leaves the run (if any), discards the resumable run and shows the main menu.</summary>
+        /// <summary>Leaves the run (if any), discards the resumable run and shows the main menu. Leaving a puzzle keeps the saved run.</summary>
         public void ShowMainMenu()
         {
-            ShowMenuInternal(true, true);
+            ShowMenuInternal(!_puzzleMode, true);
         }
 
-        /// <summary>Shared menu reset. `clearSaved` = false keeps a resumable run (used by the restart test seam).</summary>
+        /// <summary>Shared menu reset. `clearSaved` = false keeps a resumable run (puzzles, rebuilds, simulated app kills).</summary>
         private void ShowMenuInternal(bool clearSaved, bool logRun)
         {
             Screen.sleepTimeout = SleepTimeout.SystemSetting;
             if (logRun) LogRunEndIfNeeded("quit");
             StopAllCoroutines();
             HideTip();
+            CancelConfirm();
             _hud.CancelAd();
             _hud.ClearCelebration();
             _hud.ClearToasts();
@@ -749,6 +761,70 @@ namespace BoomChain.View
             NewRun(MakeRandomSeed(), 1, !_tutorialDone, false);
         }
 
+        /// <summary>
+        /// User-initiated start from the menu or pause panel. When a saved run would be deleted the
+        /// modal asks first ("DISCARD SAVED RUN?"); confirming or having nothing to lose starts at once.
+        /// </summary>
+        private void RequestStart(StartRequest request)
+        {
+            if (request == StartRequest.None) return;
+            if (_confirm == null || !_hasSavedRun)
+            {
+                ExecuteStart(request);
+                return;
+            }
+            _confirmAction = request;
+            string message = request == StartRequest.Daily ? "Starting DAILY CHALLENGE deletes this saved run."
+                : request == StartRequest.Weekly ? "Starting WEEKLY GAUNTLET deletes this saved run."
+                : "A NEW RUN starts fresh and deletes this saved run.";
+            _confirm.Show("DISCARD SAVED RUN?", _savedRunSummary, message, "DISCARD & START", "KEEP RUN");
+        }
+
+        /// <summary>Performs a previously requested run start (after confirmation, if one was needed).</summary>
+        private void ExecuteStart(StartRequest request)
+        {
+            if (request == StartRequest.Daily)
+            {
+                _telemetry.Event("daily_open", BoomTelemetry.Kv("date", _dailyDateKey, "used", _dailyUsed, "streak", DailyStreakAlive));
+                StartDailyRun();
+            }
+            else if (request == StartRequest.Weekly)
+            {
+                _telemetry.Event("weekly_open", BoomTelemetry.Kv("week", _weeklyKey, "used", _weeklyUsed, "best", _weeklyBest));
+                StartWeeklyRun();
+            }
+            else if (request == StartRequest.Endless)
+            {
+                StartRunFromUi();
+            }
+        }
+
+        private void OnConfirmPointerDown(Vector2 screenPos)
+        {
+            if (_confirm == null || !_confirm.Visible) return;
+            if (_confirm.ConfirmButton.Contains(screenPos))
+            {
+                StartRequest request = _confirmAction;
+                _confirmAction = StartRequest.None;
+                _confirm.Hide();
+                _audio.Click();
+                ExecuteStart(request);
+                return;
+            }
+            if (_confirm.CancelButton.Contains(screenPos))
+            {
+                CancelConfirm();
+                if (_audio != null) _audio.Click();
+            }
+            // Any other tap is swallowed: the dialog is modal.
+        }
+
+        private void CancelConfirm()
+        {
+            _confirmAction = StartRequest.None;
+            if (_confirm != null) _confirm.Hide();
+        }
+
         /// <summary>Starts today's Daily Challenge attempt (date-seeded, no rescues, one of 3 tries).</summary>
         public void StartDailyRun()
         {
@@ -808,7 +884,9 @@ namespace BoomChain.View
             _bestChainPriorTaps.Clear();
             _boardTaps.Clear();
             _hintsLeft = MaxFreeHints;
-            ClearSavedRun();
+            // Puzzles never touch the saved endless/Daily/Weekly run; every other mode replaces it.
+            if (puzzle < 0) ClearSavedRun();
+            CancelConfirm();
             _screen = AppScreen.Game;
             if (_menu != null) _menu.Hide();
             if (_hud != null && !_hud.gameObject.activeSelf) _hud.gameObject.SetActive(true);
@@ -1318,36 +1396,37 @@ namespace BoomChain.View
 
         // ------------------------------------------------------------------ saved run (continue after an app kill)
 
-        private struct SavedRunState
+        /// <summary>Collects the fields of the current run into a codec state (pending points are replayed, not stored).</summary>
+        private SavedRunState CaptureSavedRun()
         {
-            public char Mode;
-            public ulong Seed;
-            public int Round, DateKey, WeekKey, Score, Streak, RescuesUsed;
-            public bool BonusRescueUsed, RescueUsedOnBoard;
-            public int BoardsCleared, BestChain, RunTaps, RunStartBest, DailyStartBest, WeeklyStartBest, HintsLeft;
-            public bool BoardHintUsed;
-            public int[] BoardTaps, RunPace;
+            SavedRunState st = new SavedRunState();
+            st.Mode = _dailyMode ? 'D' : _weeklyMode ? 'W' : 'E';
+            st.Seed = _runSeed;
+            st.Round = _round;
+            st.DateKey = _dailyDateKey;
+            st.WeekKey = _weeklyKey;
+            st.Score = _score;
+            st.Streak = _streak;
+            st.RescuesUsed = _rescuesUsed;
+            st.BonusRescueUsed = _bonusRescueUsed;
+            st.RescueUsedOnBoard = _rescueUsedOnBoard;
+            st.BoardsCleared = _runBoardsCleared;
+            st.BestChain = _runBestChain;
+            st.RunTaps = _runTaps;
+            st.RunStartBest = _runStartBest;
+            st.DailyStartBest = _dailyStartBest;
+            st.WeeklyStartBest = _weeklyStartBest;
+            st.HintsLeft = _hintsLeft;
+            st.BoardHintUsed = _boardHintUsed;
+            st.BoardTaps = _boardTaps.ToArray();
+            st.RunPace = _runPace.ToArray();
+            st.ExtraTaps = _session != null ? _session.ExtraTaps : 0;
+            return st;
         }
 
-        private static bool TryParseIntInv(string s, out int value)
+        private string EncodeSavedRun()
         {
-            return int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
-        }
-
-        private static int[] ParseCsvInts(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return new int[0];
-            string[] parts = s.Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries);
-            int[] buffer = new int[parts.Length];
-            int count = 0;
-            for (int i = 0; i < parts.Length; i++)
-            {
-                int v;
-                if (TryParseIntInv(parts[i], out v)) buffer[count++] = Mathf.Max(0, v);
-            }
-            int[] result = new int[count];
-            System.Array.Copy(buffer, result, count);
-            return result;
+            return SavedRunCodec.Encode(CaptureSavedRun());
         }
 
         /// <summary>Persists only the resumable-run key (called on every settled change, not the whole profile).</summary>
@@ -1367,71 +1446,6 @@ namespace BoomChain.View
             PersistSavedRun();
         }
 
-        private string EncodeSavedRun()
-        {
-            char mode = _dailyMode ? 'D' : _weeklyMode ? 'W' : 'E';
-            StringBuilder sb = new StringBuilder();
-            sb.Append("v1|").Append(mode).Append('|').Append(_runSeed.ToString(CultureInfo.InvariantCulture)).Append('|').Append(_round)
-              .Append('|').Append(_dailyDateKey).Append('|').Append(_weeklyKey).Append('|').Append(_score).Append('|').Append(_streak)
-              .Append('|').Append(_rescuesUsed).Append('|').Append(_bonusRescueUsed ? 1 : 0).Append('|').Append(_rescueUsedOnBoard ? 1 : 0)
-              .Append('|').Append(_runBoardsCleared).Append('|').Append(_runBestChain).Append('|').Append(_runTaps)
-              .Append('|').Append(_runStartBest).Append('|').Append(_dailyStartBest).Append('|').Append(_weeklyStartBest)
-              .Append('|').Append(_hintsLeft).Append('|').Append(_boardHintUsed ? 1 : 0).Append('|');
-            for (int i = 0; i < _boardTaps.Count; i++)
-            {
-                if (i > 0) sb.Append(',');
-                sb.Append(_boardTaps[i].ToString(CultureInfo.InvariantCulture));
-            }
-            sb.Append('|');
-            for (int i = 0; i < _runPace.Count; i++)
-            {
-                if (i > 0) sb.Append(',');
-                sb.Append(_runPace[i].ToString(CultureInfo.InvariantCulture));
-            }
-            return sb.ToString();
-        }
-
-        private static bool TryDecodeSavedRun(string blob, out SavedRunState st)
-        {
-            st = default(SavedRunState);
-            if (string.IsNullOrEmpty(blob)) return false;
-            string[] p = blob.Split('|');
-            if (p.Length < 21 || p[0] != "v1" || p[1].Length != 1) return false;
-            char mode = p[1][0];
-            if (mode != 'E' && mode != 'D' && mode != 'W') return false;
-            ulong seed;
-            if (!ulong.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out seed)) return false;
-            int round, dateKey, weekKey, score, streak, rescues, bonus, rescBoard, boards, bestChain, runTaps, startBest, dsb, wsb, hints, hintBoard;
-            if (!TryParseIntInv(p[3], out round) || round < 1) return false;
-            if (!TryParseIntInv(p[4], out dateKey) || !TryParseIntInv(p[5], out weekKey)) return false;
-            if (!TryParseIntInv(p[6], out score) || !TryParseIntInv(p[7], out streak) || !TryParseIntInv(p[8], out rescues)) return false;
-            if (!TryParseIntInv(p[9], out bonus) || !TryParseIntInv(p[10], out rescBoard)) return false;
-            if (!TryParseIntInv(p[11], out boards) || !TryParseIntInv(p[12], out bestChain) || !TryParseIntInv(p[13], out runTaps)) return false;
-            if (!TryParseIntInv(p[14], out startBest) || !TryParseIntInv(p[15], out dsb) || !TryParseIntInv(p[16], out wsb)) return false;
-            if (!TryParseIntInv(p[17], out hints) || !TryParseIntInv(p[18], out hintBoard)) return false;
-            st.Mode = mode;
-            st.Seed = seed;
-            st.Round = round;
-            st.DateKey = dateKey;
-            st.WeekKey = weekKey;
-            st.Score = Mathf.Max(0, score);
-            st.Streak = Mathf.Max(0, streak);
-            st.RescuesUsed = Mathf.Clamp(rescues, 0, MaxStandardRescues);
-            st.BonusRescueUsed = bonus != 0;
-            st.RescueUsedOnBoard = rescBoard != 0;
-            st.BoardsCleared = Mathf.Max(0, boards);
-            st.BestChain = Mathf.Max(0, bestChain);
-            st.RunTaps = Mathf.Max(0, runTaps);
-            st.RunStartBest = Mathf.Max(0, startBest);
-            st.DailyStartBest = Mathf.Max(0, dsb);
-            st.WeeklyStartBest = Mathf.Max(0, wsb);
-            st.HintsLeft = Mathf.Clamp(hints, 0, MaxFreeHints);
-            st.BoardHintUsed = hintBoard != 0;
-            st.BoardTaps = ParseCsvInts(p[19]);
-            st.RunPace = ParseCsvInts(p[20]);
-            return true;
-        }
-
         /// <summary>Refreshes the parsed saved-run header/summary; expired Daily/Weekly saves are dropped.</summary>
         private void UpdateSavedRunHeader()
         {
@@ -1439,7 +1453,7 @@ namespace BoomChain.View
             _savedRunSummary = string.Empty;
             if (string.IsNullOrEmpty(_savedRunBlob)) return;
             SavedRunState st;
-            if (!TryDecodeSavedRun(_savedRunBlob, out st))
+            if (!SavedRunCodec.TryDecode(_savedRunBlob, out st))
             {
                 _savedRunBlob = string.Empty;
                 PersistSavedRun();
@@ -1466,12 +1480,14 @@ namespace BoomChain.View
 
         /// <summary>
         /// Snapshots the current endless / Daily / Weekly run after every settled change so a
-        /// killed app can offer CONTINUE on the next launch. Puzzles and the first tutorial run
-        /// are never saved.
+        /// killed app can offer CONTINUE on the next launch. A failed board (0 taps left, rescue
+        /// pending) is saved too: CONTINUE must reopen the rescue / game-over offer instead of
+        /// refunding the last tap. Only a cleared board is skipped (the next round snapshots it).
+        /// Puzzles and the first tutorial run are never saved.
         /// </summary>
         private void SaveRunState()
         {
-            if (_screen != AppScreen.Game || _session == null || _session.IsOver) return;
+            if (_screen != AppScreen.Game || _session == null || _session.IsSolved) return;
             if (_puzzleMode || _replaying || _runWasTutorial || _runLogged) return;
             if (_dailyMode && _dailyDateKey != TodayKey) return;
             if (_weeklyMode && _weeklyKey != WeeklyChallenge.WeekKey(TodayDate)) return;
@@ -1494,7 +1510,7 @@ namespace BoomChain.View
             if (string.IsNullOrEmpty(_savedRunBlob) && _hasSavedRun) _savedRunBlob = EncodeSavedRun();
             if (string.IsNullOrEmpty(_savedRunBlob)) return false;
             SavedRunState st;
-            if (!TryDecodeSavedRun(_savedRunBlob, out st))
+            if (!SavedRunCodec.TryDecode(_savedRunBlob, out st))
             {
                 ClearSavedRun();
                 RefreshMenuData();
@@ -1509,6 +1525,7 @@ namespace BoomChain.View
                 return false;
             }
 
+            CancelConfirm();
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             StopAllCoroutines();
             HideTip();
@@ -1520,6 +1537,7 @@ namespace BoomChain.View
             _adPending = false;
             _hintAdPending = false;
             _nextRoundPending = false;
+            _busy = false;
             _paused = false;
             _pinching = false;
             _autoPausePending = false;
@@ -1571,7 +1589,10 @@ namespace BoomChain.View
 
             LoadRound(st.Round);
 
-            // LoadRound starts a clean board: replay the saved taps of this board silently.
+            // LoadRound starts a clean board: re-grant any rescue taps of this board first (a failed
+            // session ignores Tap while out of taps), then replay the saved taps silently.
+            int extraTaps = Mathf.Clamp(st.ExtraTaps, 0, SavedRunCodec.MaxExtraTaps);
+            if (extraTaps > 0) _session.GrantExtraTaps(extraTaps);
             _boardHintUsed = st.BoardHintUsed;
             _rescueUsedOnBoard = st.RescueUsedOnBoard;
             _boardTaps.Clear();
@@ -1594,8 +1615,16 @@ namespace BoomChain.View
             UpdateHintHud();
             ClearHintState();
             SaveRunState();
+            bool failed = _session.IsOver && !_session.IsSolved;
             _telemetry.Event("run_continue", BoomTelemetry.Kv("mode", st.Mode.ToString(), "round", _round, "score", _score, "pending", _pending,
-                "board_taps", _boardTaps.Count, "hints_left", _hintsLeft));
+                "board_taps", _boardTaps.Count, "hints_left", _hintsLeft, "extra_taps", _session.ExtraTaps, "failed", failed));
+            if (failed)
+            {
+                // The run was killed on its last tap or at the rescue offer: the restored board has
+                // 0 taps left and reopens the same rescue / game-over flow.
+                _busy = false;
+                ShowFailOverlay();
+            }
             return true;
         }
 
@@ -1749,6 +1778,12 @@ namespace BoomChain.View
             if (PointerInput.EscapePressed()) HandleEscape();
 
             PointerState p = PointerInput.Poll();
+            if (_confirm != null && _confirm.Visible)
+            {
+                // The confirm modal is modal: it swallows board gestures, scroll and menu taps.
+                if (p.Pressed) OnConfirmPointerDown(p.Position);
+                return;
+            }
             if (_screen == AppScreen.Menu)
             {
                 if (p.Pressed) OnMenuPointerDown(p.Position);
@@ -1796,6 +1831,12 @@ namespace BoomChain.View
 
         private void HandleEscape()
         {
+            if (_confirm != null && _confirm.Visible)
+            {
+                CancelConfirm();
+                if (_audio != null) _audio.Click();
+                return;
+            }
             if (_replaying)
             {
                 FinishReplay();
@@ -1843,13 +1884,13 @@ namespace BoomChain.View
                     {
                         _menu.PulseButton(_menu.NewRunButton);
                         _audio.Click();
-                        StartRunFromUi();
+                        RequestStart(StartRequest.Endless);
                     }
                     else if (_menu.PlayButton.Contains(screenPos))
                     {
                         _menu.PulseButton(_menu.PlayButton);
                         _audio.Click();
-                        StartRunFromUi();
+                        RequestStart(StartRequest.Endless);
                     }
                     else if (_menu.DailyButton.Contains(screenPos))
                     {
@@ -2009,16 +2050,14 @@ namespace BoomChain.View
         {
             EnsureDailyRollover();
             if (DailyAttemptsLeft <= 0) return; // today's 3 tries are used: the button shows the countdown
-            _telemetry.Event("daily_open", BoomTelemetry.Kv("date", _dailyDateKey, "used", _dailyUsed, "streak", DailyStreakAlive));
-            StartDailyRun();
+            RequestStart(StartRequest.Daily);
         }
 
         private void OnMenuWeeklyPressed()
         {
             EnsureWeeklyRollover();
             if (WeeklyAttemptsLeft <= 0) return; // this week's 3 tries are used: the card shows the countdown
-            _telemetry.Event("weekly_open", BoomTelemetry.Kv("week", _weeklyKey, "used", _weeklyUsed, "best", _weeklyBest));
-            StartWeeklyRun();
+            RequestStart(StartRequest.Weekly);
         }
 
         private void OpenProfile()
@@ -2362,6 +2401,11 @@ namespace BoomChain.View
         /// <summary>Test seam: a full press + release at one screen position (same path as real taps).</summary>
         public void PressAt(Vector2 screenPosition)
         {
+            if (_confirm != null && _confirm.Visible)
+            {
+                OnConfirmPointerDown(screenPosition);
+                return;
+            }
             if (_screen == AppScreen.Menu)
             {
                 OnMenuPointerDown(screenPosition);
@@ -2538,6 +2582,12 @@ namespace BoomChain.View
             _runTaps++;
             if (outcome.ChainCount > _runBestChain) _runBestChain = outcome.ChainCount;
 
+            // Persist right after every tap that does not clear the board - including the final
+            // out-of-taps tap. The snapshot then replays the spent tap on CONTINUE and reopens the
+            // rescue / game-over offer instead of refunding it. A clearing tap is saved by the
+            // next round (LoadRound), once its points and streak are banked.
+            if (!outcome.Solved) SaveRunState();
+
             if (_tutorialActive)
             {
                 if (_tutorialStep == 0)
@@ -2585,10 +2635,6 @@ namespace BoomChain.View
                 {
                     _busy = true;
                     StartCoroutine(FailSequence(0.26f));
-                }
-                else
-                {
-                    SaveRunState();
                 }
                 return;
             }
@@ -2716,7 +2762,6 @@ namespace BoomChain.View
             }
 
             _busy = false;
-            SaveRunState();
         }
 
         private void OnWaveBurst(int wave, int burstsInWave, bool bombInWave)
@@ -2918,7 +2963,7 @@ namespace BoomChain.View
             if (_hud.Overlay == BoomHud.OverlayKind.Pause)
             {
                 if (_puzzleMode) StartPuzzle(_puzzleIndex);
-                else StartRunFromUi();
+                else RequestStart(StartRequest.Endless); // NEW RUN: asks before discarding a saved run
             }
             else if (_hud.Overlay == BoomHud.OverlayKind.GameOver) StartReplay();
         }
@@ -3256,6 +3301,7 @@ namespace BoomChain.View
             // Drop any live run silently first (a fresh app start may already be in the auto-tutorial):
             // keeps tests deterministic and prevents a stale run_end from leaking into the log.
             if (_screen == AppScreen.Game) ShowMenuInternal(false, false);
+            CancelConfirm();
             _best = 0;
             _runStartBest = 0;
             _bestLevel = 0;

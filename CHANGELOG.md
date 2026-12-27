@@ -1,6 +1,120 @@
-# Chainoku — istorija izmena (alpha 0.7 – 0.11)
+# Chainoku — istorija izmena (alpha 0.7 – 0.12.1)
 
-## Šta je novo u alpha 0.11 (Weekly Gauntlet + Best-Run Pace + HUD/UX)
+## Šta je novo u alpha 0.12.1 (popravke CONTINUE + zaštita sačuvane partije)
+
+1. **Poslednji tap se više ne vraća (CONTINUE bug)** — `SaveRunState()` sada čuva i propalu tablu
+   (uslov je `IsSolved` umesto `IsOver`), a `OnCellTap` snima posle svakog tapa koji ne očisti tablu,
+   uključujući poslednji tap koji troši budžet. Prekid aplikacije u tom trenutku više ne vraća tap:
+   CONTINUE rekonstruiše propalu tablu (0 tapova) i ponovo otvara rescue ponudu (endless) ili
+   GAME OVER / DAILY DONE / WEEKLY DONE (Daily/Weekly). Snimak se i dalje briše u
+   `ShowGameOverPanel` i na izlazak preko MAIN MENU.
+2. **Rescue + gašenje više ne zaključava tablu** — `SavedRunState` / `SavedRunCodec` (novi
+   `Logic/SavedRun.cs`) nose i `ExtraTaps` kao 22. polje (stari 0.12.0 blokovi sa 21 poljem se
+   dekodiraju sa 0). `ContinueSavedRun` prvo poziva `GrantExtraTaps(st.ExtraTaps)` pa tek onda
+   ponavlja tapove (ranije je `Tap` bio ignorisan jer je sesija bila propala), a ako je tabla i posle
+   toga propala, poziva `ShowFailOverlay()`. `run_continue` telemetrija dobija `extra_taps` i `failed`.
+3. **Potvrda pre brisanja sačuvane partije** — novi modal `BoomConfirm` (iznad menija i HUD-a):
+   NEW RUN (meni i pauza), DAILY i WEEKLY pitaju `DISCARD SAVED RUN?` sa summary-jem (npr.
+   `LEVEL 2 • SCORE 1,240`) i dugmadima `DISCARD & START` / `KEEP RUN`; Escape, Back i tap van
+   dugmadi ne brišu ništa. `daily_open` / `weekly_open` se loguju tek kad partija stvarno krene.
+   Kad nema sačuvane partije (uključujući tutorijal partiju) nema dijaloga.
+4. **Puzzle ne briše sačuvanu partiju** — `NewRun` čisti saved run samo za `puzzle < 0`, a
+   `ShowMainMenu` zove `ShowMenuInternal(!_puzzleMode, true)`. Start, retry, napuštanje i čišćenje
+   puzla čuvaju saved endless/Daily/Weekly partiju; CONTINUE je i dalje tu.
+5. **Čišćenje koda** — saved-run kodek izdvojen iz `BoomApp` u `Logic/SavedRun.cs`
+   (`SavedRunState`, `SavedRunCodec.Encode/TryDecode`), potvrda u `View/BoomConfirm.cs`;
+   `BoomApp.MaxStandardRescues` / `MaxFreeHints` dolaze iz codec konstanti.
+6. **Verzija i testovi** — `Version = 0.12.1-alpha`, `VersionName 0.12.1`, `VersionCode 13`;
+   **EditMode 35/35** (novi `SavedRunCodec_Roundtrip_KeepsExtraTaps_AndDecodesLegacyBlobs`),
+   **PlayMode 35/35** (novi: `SavedRun_KillOnLastTap_ReopensRescueOffer_InsteadOfRefundingTap`,
+   `SavedRun_KillAfterRescue_KeepsExtraTaps_AndBoardStaysPlayable`,
+   `SavedRun_DailyLastTapKill_EndsTheTry_WithoutRefundOrRescue`,
+   `SavedRun_ConfirmBeforeDiscard_CancelAndEscapeKeepIt_ConfirmSwitchesMode`,
+   `SavedRun_PlayingPuzzle_KeepsTheSavedRun_AndLeavingReturnsToIt`,
+   `PauseNewRun_AsksFirst_CancelKeepsTheRun_ConfirmStartsFresh`; ažurirani pause NEW RUN testovi i
+   layout test za confirm panel).
+7. **Alati i dokumentacija** — `Tools/analyze_stats.ps1` poznaje `weekly_*`, `puzzle_*`, `rank_up`,
+   `run_continue`, `hint_ad`, share po modu i novu slack krivu; Play listing više ne pominje
+   „poređenje rezultata“; README skraćen; buildovi idu u GitHub Releases (ne u git).
+
+## Šta je novo u alpha 0.12 (balans, hintovi, CONTINUE, fair-play)
+
+1. **Teži balans (kritika #1 iz recenzije)** — `LevelGenerator.Finish` više ne koristi procentualni
+   slack po tieru; nova kriva `SlackFor(round, plannedTaps)`:
+   - runde 1–2: `max(2, round(planned × 0.70))` (generozan onboarding),
+   - runde 3–6: **+4** tapa, runde 7–14: **+3**, runde 15+: **+2**.
+   `RescueTapsFor(budget) = max(3, round(budget × 0.15))` (ranije max(5, 20%)). Simulacija u
+   projektu (200 partija bota „tapni najmanji broj“, isti seedovi): sa novom krivom bot bez rescue-a
+   stiže do ~7. nivoa (72 tapa), sa 3 rescue-a do ~12–13. nivoa; ranije je sa rescue-ima išao 26+.
+   Pametan igrač i dalje ide daleko, ali od 3. nivoa planiranje počinje da odlučuje.
+   **Streak množitelj je ograničen na ×5** (`BoomSession.StreakMultiplier`, `MaxStreakMultiplier = 5`):
+   HUD/pauza prikazuju `STREAK ×5` kao maksimum, clear bonus se više ne množi beskonačno.
+   **Chain Rank pragovi su prekalibrisani** za novu ekonomiju (perfect bot sa ×5 capom: ~16k posle
+   10 tabli, ~25k posle 15, ~35k posle 21, ~51k posle 30): `ROOKIE 0`, `SPARK 400`, `CHAINER 1.200`,
+   `TACTICIAN 3.000`, `ORBITER 5.000`, `MASTER 8.000`, `GRANDMASTER 12.000`, `ARCHITECT 17.000`,
+   `COSMIC LEGEND 25.000`, `CHAIN LEGEND 35.000`.
+2. **Hintovi više nisu besplatni/neograničeni (kritika #2)** — `BoomApp.MaxFreeHints = 3` po partiji:
+   - HUD dugme: `HINT ×3` → `HINT ×2` → `HINT ×1` → `HINT • AD`; kada se potroše besplatni,
+     pritisak pokreće **simuliranu nagradnu reklamu** (ista `PlaySimulatedAd` infrastruktura, 1.8 s u
+     exe-u / 0.25 s u batch-u), pa deli još jedan hint (`_hintAdPending` → `OnAdFinished` →
+     `ShowHintNow(true)`; telemetrija `hint_ad`, `hint` sa `ad`/`free_left`/`puzzle` poljima);
+   - **Daily i Weekly**: hint je ukinut — dugme je zatamnjeno i piše `NO HINTS`, `HintsAllowed=false`,
+     `OnHint`/tap na dugme se ignorišu;
+   - **PUZZLES**: hint je dozvoljen i troši isti budžet od 3, ali `PuzzleMode.StarsForTaps(level, taps,
+     hintUsed: true)` vraća najviše **1★** (bez obzira na par); `_boardHintUsed` se čuva po tabli,
+     `ShowPuzzleResult` i `PUZZLE CLEARED` baner koriste istu funkciju, pa hinted clear nikad ne
+     daje 2★/3★ (i ne može da „pokvari“ postojeće 3★ jer `MergeStars` čuva najbolje).
+3. **CONTINUE posle gašenja aplikacije (kritika #3)** — `Chainoku.SavedRun` (+ parses `SavedRunState`):
+   - `SaveRunState()` se zove posle svake „sletele“ promene: kraj `LoadRound`-a (nova tabla), posle
+     quick hita, posle kaskade koja ne čisti tablu, posle rescue-a, posle hint-a; ne snima se tokom
+     replay-a, u Puzzle modu, u prvoj (tutorijal) partiji, ni kad je run već gotov;
+   - čuva: mode (E/D/W), seed, nivo, daily/week ključeve, bankovani skor, streak, iskorišćene rescue-e
+     (standard/bonus + rescue na tabli), boarde, best chain, ukupne tapove, startBest (all-time /
+     daily / weekly), preostale hintove, boardHintUsed, listu tapova tekuće table i Best-Run Pace
+     splitove;
+   - na sledećem pokretanju (ili posle `SimulateAppRestartForTests`) meni umesto PLAY dugmeta
+     prikazuje **CONTINUE** (620×232, sa podnaslovom `LEVEL 4 • SCORE 2,310` / `DAILY 3 • SCORE …`
+     / `WEEKLY 2/5 • SCORE …`) i **NEW RUN** (300×232). CONTINUE diže nivo, rebuild-uje tablu,
+     tiho odigra sačuvane tapove (`BoomSession.Tap` + `Board.SyncSilent`), sabere `PendingScore`
+     iz `PointsGained` tih tapova i vrati HUD; loguje `run_continue`;
+   - Daily/Weekly save se odbacuje ako je datum/nedelja u međuvremenu promenjena; gašenje aplikacije
+     više ne vraća pokušaj jer se pokušaji troše na startu (tačka 4);
+   - izlazak iz partije preko PAUSE → MAIN MENU i game over brišu saved run; promena teme/LITE
+     (rebuild canvasa) i obično otvaranje menija ga NE brišu.
+4. **Daily/Weekly pokušaji se troše na startu (kritika #4)** — `StartDailyRun` / `StartWeeklyRun`
+   inkrementiraju `_dailyUsed` / `_weeklyUsed` i odmah čuvaju profil; `EndDailyAttempt` /
+   `EndWeeklyAttempt` više ne uvećavaju brojač, samo upisuju best/streak/statistiku. Prekidanje
+   aplikacije usred Daily/Weekly partije zato ne osvežava pokušaj (a CONTINUE omogućava da se isti
+   pokušaj nastavi).
+5. **SHARE link (kritika #7)** — `ShareLinks.PlayStore = https://play.google.com/store/apps/details?id=com.hexflow.chainoku`
+   se dodaje na kraj svih četiri share poruke (`RunShare`, `DailyChallenge.ShareText`,
+   `WeeklyChallenge.ShareText`, `PuzzleMode.ShareText`). Link će raditi kada igra izađe na Play;
+   do tada je to pravi package link.
+6. **Prvi minut i Android UX** —
+   - nov profil (`!_tutorialDone`) pri pokretanju ide **pravo u tutorijal** (`Awake` → `StartRunFromUi`),
+     bez menija; posle tutorijala/partije meni je normalno dostupan;
+   - **Android Back** na glavnom meniju (kad nijedna podstranica nije otvorena) izlazi iz igre
+     (`Application.Quit()`, no-op u editoru i batch testovima);
+   - **CanvasScaler**: u portretu, uređaji širi od 9:16 (tableti) skaliraju po visini (canvas je
+     uvek ≥ 1920 visok i ≥ 1080 širok), viši telefoni po širini; pejzažni test runner zadržava staro
+     ponašanje;
+   - shockwave prstenovi (200 umesto 250 baze, 1.55–1.95× umesto 2.15–2.75×, slabiji halo) i MEGA
+     CHAIN prstenovi (520 baze, 2.35× umesto 620/3.30×) su manji da lanac ostane čitljiv;
+   - `HINT` dugme menja label (`HINT ×3` / `HINT • AD` / `NO HINTS`); velika PAUSE i HINT su i dalje
+     dole (466×168).
+7. **Verzija i testovi** — `Version = 0.12.0-alpha`, `VersionName 0.12.0`, `VersionCode 12`;
+   **EditMode 34/34** (novi `Scoring_StreakMultiplier_CapsAtFive_And_SlackCurve_Tightens`,
+   prošireni `PuzzleMode_...` za hint cap, `ChainRank_...` za nove pragove, share testovi za Play link),
+   **PlayMode 29/29** (novi `Puzzle_HintCapsStarsAtOne_AndHintsAreBudgeted`,
+   `SavedRun_ContinueAfterAppKill_RestoresEndlessAndDaily_NewRunDiscardsIt`; prošireni hint test za
+   3 besplatna hinta + ad, Daily/Weekly testovi za trošenje na startu i `NO HINTS`, layout test za
+   CONTINUE/NEW RUN red, hint labele i ×5 cap).
+8. **Buildovi** — Windows exe, `Chainoku.apk` (33.3 MB), `Chainoku.aab` (33.3 MB),
+   `Chainoku-0.12.0-Windows.zip` (31.5 MB); APK manifest: `com.hexflow.chainoku` 0.12.0 (12),
+   `UnityPlayerActivity` `enabled=true`/`exported=true`, MAIN/LAUNCHER, samo `VIBRATE` (+ interni
+   receiver permission), **bez INTERNET-a**.
+
+## Sta je novo u alpha 0.11 (Weekly Gauntlet + Best-Run Pace + HUD/UX)
 
 1. **WEEKLY GAUNTLET — 5 tabli, 3 pokušaja nedeljno (offline takmičenje za celu nedelju)** —
    `WeeklyChallenge` u `BoomMeta.cs`:

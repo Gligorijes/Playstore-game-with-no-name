@@ -1,4 +1,4 @@
-# Chainoku — Play Store listing (ASO paket, alpha 0.12)
+# Chainoku — Play Store listing (ASO paket, alpha 0.12.1)
 
 Sve ispod je tekst koji se kopira u Play Console (App content / Main store listing) plus checklista
 za grafiku i odgovore za Data safety. Naslovi i kratki opisi su tvrdo ograničeni (30 / 80 znakova).
@@ -32,7 +32,7 @@ from 19 gems at the start to 44 gems later. No two runs are the same.
 
 DAILY CHALLENGE
 Everyone gets the same date-seeded board sequence today. You have 3 tries, no rescues, and one
-shared score to compare. Come back tomorrow to keep your daily streak alive — and unlock colour
+score to beat for the day. Come back tomorrow to keep your daily streak alive — and unlock colour
 themes along the way (2, 3, 7 and 14-day milestones).
 
 WEEKLY GAUNTLET & BEST-RUN PACE
@@ -45,7 +45,9 @@ Tap budgets are tight: plan your order, because a streak bonus caps at ×5 and o
 keep it alive. Each run includes 3 free hints (more via a rewarded ad), Daily and Weekly are
 hint-free, and a hinted Puzzle clear is worth 1 star. Your run is saved after every move: if
 Android closes the app, tap CONTINUE and pick up exactly where you left off. Daily and Weekly
-tries are spent when you start, so nothing can be refunded by killing the app.
+tries are spent when you start, so nothing can be refunded by killing the app. Starting a new
+run, Daily or Weekly while a saved run is waiting asks before discarding it, and playing a
+puzzle never deletes your saved run.
 
 CHAIN RANK & PUZZLES
 Climb 10 Chain Ranks (Rookie to Chain Legend) with your best score and watch the progress bar
@@ -104,8 +106,8 @@ Svaka tabla je novi nasumični heksagonalni oblik (oblak, krpasta ploča, prsten
 gemova na startu do 44 kasnije.
 
 DNEVNI IZAZOV
-Svi dobijaju isti niz tabla za taj datum. Imaš 3 pokušaja, bez rescue-a, i jedan rezultat za
-poređenje. Vrati se sutra da sačuvaš dnevni streak i otključaš teme boja (2, 3, 7 i 14 dana).
+Svi dobijaju isti niz tabla za taj datum. Imaš 3 pokušaja, bez rescue-a, i jedan rezultat za taj
+dan. Vrati se sutra da sačuvaš dnevni streak i otključaš teme boja (2, 3, 7 i 14 dana).
 
 NEDELJNI GAUNTLET I BEST-RUN PACE
 Svake nedelje stiže novi Gauntlet od 5 tabli — iste table za sve igrače i tri pokušaja. Juri
@@ -117,7 +119,8 @@ Tap budžeti su strogi: isplaniraj redosled, jer je streak bonus ograničen na �
 čišćenja ga održavaju. Svaka partija ima 3 besplatna hinta (dalje uz nagradnu reklamu), Daily i
 Weekly su bez hintova, a puzzle sa hintom vredi 1 zvezdicu. Partija se čuva posle svakog poteza:
 ako Android zatvori aplikaciju, pritisni CONTINUE i nastavi tačno gde si stao. Daily i Weekly
-pokušaji se troše na startu, pa gašenje aplikacije ne može da ih vrati.
+pokušaji se troše na startu, pa gašenje aplikacije ne može da ih vrati. Novi run, Daily ili
+Weekly preko sačuvane partije prvo pitaju pre brisanja, a puzzle nikad ne briše sačuvanu partiju.
 
 CHAIN RANK I PUZZLES
 Napreduj kroz 10 Chain Rank-ova (Rookie do Chain Legend) sa najboljim skorom i gledaj kako se
@@ -144,7 +147,7 @@ ostaju na tvom uređaju.
 |---|---|---|
 | App icon | 512×512 PNG | `Assets/BoomChain/Icon/ChainokuIcon.png` (generisana; može lepša kasnije) |
 | Feature graphic | 1024×500 PNG/JPG, bez play dugmeta | **Nedostaje** — napraviti od Sunset pozadine + logo + 3 gema u lancu |
-| Phone screenshots | min 2, max 8; 1080×1920 (portret) | **Nedostaju** — snimiti na Androidu ili iz exe-a (360×640 je premalo za Play; može render u 1080×1920) |
+| Phone screenshots | min 2, max 8; 16:9 ili 9:16 (npr. 1080×1920) | **Polovično** — sirovi snimci sa Galaxy A56 5G (1080×2340) su u `docs/device/` (menu+CONTINUE, potvrda, OUT OF TAPS posle CONTINUE, igriva tabla posle rescue-a) i `docs/screenshots/confirm.png`; za Play ih iseći na 1080×1920 jer 9:19.5 nije dozvoljen odnos |
 | 7" / 10" tablet screenshots | opciono | preskočiti za alpha/closed test |
 | Video (YouTube) | opciono | 15–30 s klip: tutorial lanac → bomba → mega chain → Daily → theme switch |
 

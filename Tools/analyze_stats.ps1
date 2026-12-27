@@ -60,12 +60,11 @@ function Get-Median($list, [string]$name) {
     return $sorted[[int]([math]::Floor($sorted.Count / 2))]
 }
 function Get-RoundBucket([int]$round) {
+    # Mirrors the alpha 0.12 slack curve: generous onboarding 1-2, +4 taps 3-6, +3 7-14, +2 15+.
     if ($round -le 2) { return "1-2" }
-    if ($round -le 4) { return "3-4" }
-    if ($round -le 8) { return "5-8" }
-    if ($round -le 12) { return "9-12" }
-    if ($round -le 19) { return "13-19" }
-    return "20+"
+    if ($round -le 6) { return "3-6" }
+    if ($round -le 14) { return "7-14" }
+    return "15+"
 }
 function Select-ByEvent([string]$name) {
     $out = @()
@@ -95,6 +94,14 @@ $tips = @(Select-ByEvent "tip")
 $shares = @(Select-ByEvent "share")
 $replays = @(Select-ByEvent "replay")
 $themeEvents = @(Select-ByEvent "theme")
+$weeklyOpen = @(Select-ByEvent "weekly_open")
+$weeklyEnd = @(Select-ByEvent "weekly_end")
+$puzzleStart = @(Select-ByEvent "puzzle_start")
+$puzzleSolved = @(Select-ByEvent "puzzle_solved")
+$puzzleFail = @(Select-ByEvent "puzzle_fail")
+$rankUps = @(Select-ByEvent "rank_up")
+$resumes = @(Select-ByEvent "run_continue")
+$hintAds = @(Select-ByEvent "hint_ad")
 
 $first = Get-DateOf $events[0]
 $last = Get-DateOf $events[$events.Count - 1]
@@ -171,12 +178,17 @@ if ($runEnd.Count -gt 0) {
     $nb = 0
     foreach ($r in $runEnd) { if ((Get-Val $r "new_best") -eq $true) { $nb++ } }
     Write-Output ("  new bests      : {0}  ({1:0}% of runs)" -f $nb, $(if ($runEnd.Count -gt 0) { 100.0 * $nb / $runEnd.Count } else { 0 }))
+    $endEndless = 0; $endDaily = 0; $endWeekly = 0
+    foreach ($r in $runEnd) {
+        if ((Get-Val $r "weekly") -eq $true) { $endWeekly++ } elseif ((Get-Val $r "daily") -eq $true) { $endDaily++ } else { $endEndless++ }
+    }
+    Write-Output ("  run ends by mode: endless {0}   daily {1}   weekly {2}" -f $endEndless, $endDaily, $endWeekly)
 }
 
 # ---------------------------------------------------------------- boards by level bucket
 Write-Output ""
 Write-Output "BOARDS (clear rate by level bucket)"
-$buckets = @("1-2", "3-4", "5-8", "9-12", "13-19", "20+")
+$buckets = @("1-2", "3-6", "7-14", "15+")
 foreach ($b in $buckets) {
     $c = 0; $f = 0; $firstTry = 0; $tapsSum = 0.0
     foreach ($e in $boardClear) { if ((Get-RoundBucket ([int](Get-Val $e "round"))) -eq $b) { $c++; $tapsSum += [double](Get-Val $e "taps") } }
@@ -241,12 +253,53 @@ foreach ($t in $tips) {
 }
 Write-Output ("  one-time tips shown  : bomb {0}   stone {1}   streak {2}" -f $tipBomb, $tipStone, $tipStreak)
 Write-Output ("  shares               : {0}   replays watched: {1}   theme switches: {2}" -f $shares.Count, $replays.Count, $themeEvents.Count)
-$dailyShares = 0
-foreach ($s in $shares) { if ((Get-Val $s "daily") -eq $true) { $dailyShares++ } }
-Write-Output ("  shares by mode       : daily {0}   classic {1}" -f $dailyShares, ($shares.Count - $dailyShares))
+$dailyShares = 0; $weeklyShares = 0; $puzzleShares = 0
+foreach ($s in $shares) {
+    if ((Get-Val $s "weekly") -eq $true) { $weeklyShares++ }
+    elseif ((Get-Val $s "puzzle") -eq $true) { $puzzleShares++ }
+    elseif ((Get-Val $s "daily") -eq $true) { $dailyShares++ }
+}
+Write-Output ("  shares by mode       : daily {0}   weekly {1}   puzzle {2}   classic {3}" -f $dailyShares, $weeklyShares, $puzzleShares, ($shares.Count - $dailyShares - $weeklyShares - $puzzleShares))
 $warmupStarts = 0
 foreach ($b in $boardStart) { if ((Get-Val $b "warmup") -eq $true) { $warmupStarts++ } }
 Write-Output ("  warmup boards seen   : {0}" -f $warmupStarts)
+
+# ---------------------------------------------------------------- weekly / puzzles / ranks / continue / hints (0.10-0.12)
+Write-Output ""
+Write-Output "WEEKLY, PUZZLES, RANKS, CONTINUE & HINTS (alpha 0.10-0.12)"
+Write-Output ("  weekly runs started  : {0}   weekly attempts ended: {1}" -f $weeklyOpen.Count, $weeklyEnd.Count)
+if ($weeklyEnd.Count -gt 0) {
+    $wc = 0
+    foreach ($w in $weeklyEnd) { if ((Get-Val $w "completed") -eq $true) { $wc++ } }
+    $weeklyMax = (($weeklyEnd | ForEach-Object { [double](Get-Val $_ "score") } | Measure-Object -Maximum).Maximum)
+    Write-Output ("  gauntlets cleared    : {0}   best weekly score: {1:0}   avg boards/attempt: {2:0.0}" -f $wc, $weeklyMax, (Get-Avg $weeklyEnd "boards"))
+}
+Write-Output ("  puzzle starts        : {0}   solved: {1}   out of taps: {2}" -f $puzzleStart.Count, $puzzleSolved.Count, $puzzleFail.Count)
+if ($puzzleSolved.Count -gt 0) {
+    $p3 = 0; $p2 = 0; $p1 = 0; $p0 = 0
+    foreach ($p in $puzzleSolved) {
+        $s = [int](Get-Val $p "stars")
+        if ($s -ge 3) { $p3++ } elseif ($s -eq 2) { $p2++ } elseif ($s -eq 1) { $p1++ } else { $p0++ }
+    }
+    Write-Output ("  puzzle clear stars   : 3 stars {0}   2 stars {1}   1 star {2}   0 stars {3}" -f $p3, $p2, $p1, $p0)
+    $hinted = 0
+    foreach ($p in $puzzleSolved) { if ((Get-Val $p "hint") -eq $true) { $hinted++ } }
+    Write-Output ("  puzzle clears with a hint: {0}  (capped at 1 star)" -f $hinted)
+}
+if ($rankUps.Count -gt 0) {
+    $ranks = @($rankUps | ForEach-Object { [string](Get-Val $_ "rank") })
+    Write-Output ("  rank ups             : {0}  -> {1}" -f $rankUps.Count, ($ranks -join ", "))
+}
+$resumeFailed = 0; $resumeExtra = 0
+foreach ($c in $resumes) {
+    if ((Get-Val $c "failed") -eq $true) { $resumeFailed++ }
+    $extra = Get-Val $c "extra_taps"
+    if ($null -ne $extra -and [int]$extra -gt 0) { $resumeExtra++ }
+}
+Write-Output ("  CONTINUE resumes     : {0}   (failed board reopening rescue/game over: {1}, with rescue taps: {2})" -f $resumes.Count, $resumeFailed, $resumeExtra)
+$hintViaAd = 0
+foreach ($h in $hints) { if ((Get-Val $h "ad") -eq $true) { $hintViaAd++ } }
+Write-Output ("  hints shown          : free {0}   via ad {1}   (hint ads started: {2})" -f ($hints.Count - $hintViaAd), $hintViaAd, $hintAds.Count)
 Write-Output ""
 Write-Output "NOTE: this is local data from the device(s) whose chainoku_stats.jsonl you analyzed."
 Write-Output "      With several testers, merge their files first (one JSON object per line)."

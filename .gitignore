@@ -24,7 +24,5 @@
 sysinfo.txt
 crashlytics-build.properties
 
-# Built players: the Windows build ships as Build/Chainoku-0.8.0-Windows.zip;
-# the Android APK for testers is tracked, the debug-signed AAB is not.
-Build/Windows/
-Build/Android/*.aab
+# Built players are published as GitHub Releases (v0.12.1+), not committed.
+Build/

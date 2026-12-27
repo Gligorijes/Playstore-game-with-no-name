@@ -1782,6 +1782,99 @@ namespace BoomChain.Tests
             StringAssert.Contains("+12,345 AHEAD", BestRunPace.Describe(new[] { 1000 }, 1, 13345, 0, out ahead));
         }
 
+        [Test]
+        public void SavedRunCodec_Roundtrip_KeepsExtraTaps_AndDecodesLegacyBlobs()
+        {
+            SavedRunState st = new SavedRunState
+            {
+                Mode = 'W', Seed = 12345678901234567890UL, Round = 4, DateKey = 20261227, WeekKey = 20261221, Score = 5120, Streak = 3,
+                RescuesUsed = 2, BonusRescueUsed = true, RescueUsedOnBoard = true, BoardsCleared = 3, BestChain = 14, RunTaps = 27,
+                RunStartBest = 22450, DailyStartBest = 900, WeeklyStartBest = 1500, HintsLeft = 1, BoardHintUsed = true,
+                BoardTaps = new[] { 3, 0, 7, 7, 12 }, RunPace = new[] { 810, 1900, 4200 }, ExtraTaps = 5
+            };
+            string blob = SavedRunCodec.Encode(st);
+            Assert.AreEqual(SavedRunCodec.FieldCount, blob.Split('|').Length, "22 fields: 21 legacy + ExtraTaps");
+
+            SavedRunState back;
+            Assert.IsTrue(SavedRunCodec.TryDecode(blob, out back));
+            Assert.AreEqual('W', back.Mode);
+            Assert.AreEqual(st.Seed, back.Seed);
+            Assert.AreEqual(4, back.Round);
+            Assert.AreEqual(20261227, back.DateKey);
+            Assert.AreEqual(20261221, back.WeekKey);
+            Assert.AreEqual(5120, back.Score);
+            Assert.AreEqual(3, back.Streak);
+            Assert.AreEqual(2, back.RescuesUsed);
+            Assert.IsTrue(back.BonusRescueUsed);
+            Assert.IsTrue(back.RescueUsedOnBoard);
+            Assert.AreEqual(3, back.BoardsCleared);
+            Assert.AreEqual(14, back.BestChain);
+            Assert.AreEqual(27, back.RunTaps);
+            Assert.AreEqual(22450, back.RunStartBest);
+            Assert.AreEqual(900, back.DailyStartBest);
+            Assert.AreEqual(1500, back.WeeklyStartBest);
+            Assert.AreEqual(1, back.HintsLeft);
+            Assert.IsTrue(back.BoardHintUsed);
+            CollectionAssert.AreEqual(st.BoardTaps, back.BoardTaps);
+            CollectionAssert.AreEqual(st.RunPace, back.RunPace);
+            Assert.AreEqual(5, back.ExtraTaps, "rescue taps granted on the board survive the round trip");
+
+            // 0.12.0 blobs have 21 fields (no ExtraTaps): they still decode, with 0 extra taps.
+            string legacy = blob.Substring(0, blob.LastIndexOf('|'));
+            Assert.AreEqual(SavedRunCodec.LegacyFieldCount, legacy.Split('|').Length);
+            Assert.IsTrue(SavedRunCodec.TryDecode(legacy, out back));
+            Assert.AreEqual(0, back.ExtraTaps);
+            Assert.AreEqual(5120, back.Score);
+            CollectionAssert.AreEqual(st.BoardTaps, back.BoardTaps);
+            CollectionAssert.AreEqual(st.RunPace, back.RunPace);
+
+            // Empty tap / pace lists survive too.
+            st.Mode = 'E';
+            st.BoardTaps = new int[0];
+            st.RunPace = new int[0];
+            st.ExtraTaps = 0;
+            Assert.IsTrue(SavedRunCodec.TryDecode(SavedRunCodec.Encode(st), out back));
+            Assert.AreEqual('E', back.Mode);
+            Assert.AreEqual(0, back.BoardTaps.Length);
+            Assert.AreEqual(0, back.RunPace.Length);
+            Assert.AreEqual(0, back.ExtraTaps);
+
+            // ExtraTaps is clamped and negative/garbage values never break decoding.
+            st.ExtraTaps = 500;
+            Assert.IsTrue(SavedRunCodec.TryDecode(SavedRunCodec.Encode(st), out back));
+            Assert.AreEqual(SavedRunCodec.MaxExtraTaps, back.ExtraTaps);
+            string[] parts = SavedRunCodec.Encode(st).Split('|');
+            parts[21] = "-3";
+            Assert.IsTrue(SavedRunCodec.TryDecode(string.Join("|", parts), out back));
+            Assert.AreEqual(0, back.ExtraTaps, "negative extra taps clamp to 0");
+            parts[21] = "abc";
+            Assert.IsTrue(SavedRunCodec.TryDecode(string.Join("|", parts), out back));
+            Assert.AreEqual(0, back.ExtraTaps, "unparseable extra taps fall back to 0");
+
+            // Corrupt / unsupported blobs are rejected.
+            Assert.IsFalse(SavedRunCodec.TryDecode(null, out back));
+            Assert.IsFalse(SavedRunCodec.TryDecode("", out back));
+            Assert.IsFalse(SavedRunCodec.TryDecode("v2|E|1", out back));
+            Assert.IsFalse(SavedRunCodec.TryDecode(blob.Replace("|W|", "|X|"), out back));
+            Assert.IsFalse(SavedRunCodec.TryDecode(blob.Replace("|4|", "|0|"), out back), "round 0 is invalid");
+            Assert.IsFalse(SavedRunCodec.TryDecode(legacy.Substring(0, legacy.LastIndexOf('|')), out back), "blob with a missing field is invalid");
+            Assert.IsFalse(SavedRunCodec.TryDecode("v1|E|1|2", out back), "short blob is invalid");
+            Assert.AreEqual(2, SavedRunCodec.MaxStandardRescues);
+            Assert.AreEqual(3, SavedRunCodec.MaxHints);
+
+            // Negative rescues/hints clamp into range and negative scores/taps clamp to 0.
+            parts = SavedRunCodec.Encode(st).Split('|');
+            parts[6] = "-50";   // score
+            parts[8] = "9";     // rescues
+            parts[17] = "7";    // hints
+            parts[19] = "-2,3"; // board taps
+            Assert.IsTrue(SavedRunCodec.TryDecode(string.Join("|", parts), out back));
+            Assert.AreEqual(0, back.Score);
+            Assert.AreEqual(SavedRunCodec.MaxStandardRescues, back.RescuesUsed);
+            Assert.AreEqual(SavedRunCodec.MaxHints, back.HintsLeft);
+            CollectionAssert.AreEqual(new[] { 0, 3 }, back.BoardTaps);
+        }
+
         // ------------------------------------------------------------------ diagnostics
 
         [Test]

@@ -64,30 +64,32 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="kicker">Alpha 0.12 · Tightened balance · Fair hints · CONTINUE after app kill</div>
+    <div class="kicker">Alpha 0.12.1 · CONTINUE fixes · Discard confirm · Puzzles keep your saved run</div>
     <h1>CHAINOKU</h1>
-    <p class="sub">Tap-only endless hex puzzle sa lančanim reakcijama. <b>Alpha 0.12</b> zaokružuje igru za ozbiljno igranje: <b>teži balans</b> (manje rezervnih tapova, streak množitelj najviše ×5), <b>pošteni hintovi</b> (3 besplatna, dalje uz nagradnu reklamu; Daily/Weekly bez hintova; puzzle sa hintom najviše 1★), <b>CONTINUE posle gašenja aplikacije</b>, pokušaji Daily/Weekly troše se na startu, prvo pokretanje vodi pravo u tutorijal i SHARE sadrži Play link.</p>
+    <p class="sub">Tap-only endless hex puzzle sa lančanim reakcijama. <b>Alpha 0.12.1</b> popravlja CONTINUE posle gašenja aplikacije (poslednji tap se više ne vraća, rescue tapovi se pamte), uvodi potvrdu <b>DISCARD SAVED RUN?</b> pre NEW RUN / DAILY / WEEKLY i čuva sačuvanu partiju dok igraš puzle. Sve iz 0.12 ostaje: <b>teži balans</b> (manje rezervnih tapova, streak najviše ×5), <b>pošteni hintovi</b> (3 besplatna, dalje uz nagradnu reklamu; Daily/Weekly bez hintova; puzzle sa hintom najviše 1★), pokušaji Daily/Weekly troše se na startu, prvo pokretanje vodi pravo u tutorijal i SHARE sadrži Play link. Provereno i na telefonu (Galaxy A56 5G).</p>
     <div class="pills">
       <span class="pill">🎯 Tightened difficulty</span>
       <span class="pill">🧠 3 free hints → ad</span>
       <span class="pill">⏯️ CONTINUE after app kill</span>
+      <span class="pill">🛡️ Confirm before discard</span>
       <span class="pill">📅 Weekly Gauntlet</span>
       <span class="pill">🏆 10 Chain Ranks</span>
       <span class="pill">🧩 12 Puzzles · 36 stars</span>
       <span class="pill">📶 Plays offline</span>
     </div>
     <div class="buttons">
-      <a class="btn primary" href="https://github.com/Gligorijes/Playstore-game-with-no-name/raw/main/Build/Android/Chainoku.apk">⬇ Android APK (33.3 MB)</a>
-      <a class="btn dark" href="https://github.com/Gligorijes/Playstore-game-with-no-name/raw/main/Build/Chainoku-0.12.0-Windows.zip">⬇ Windows build (31.5 MB)</a>
+      <a class="btn primary" href="https://github.com/Gligorijes/Playstore-game-with-no-name/releases/download/v0.12.1/Chainoku-0.12.1.apk">⬇ Android APK 0.12.1 (33.3 MB)</a>
+      <a class="btn dark" href="https://github.com/Gligorijes/Playstore-game-with-no-name/releases/download/v0.12.1/Chainoku-0.12.1-Windows.zip">⬇ Windows build 0.12.1 (31.5 MB)</a>
       <a class="btn dark" href="https://github.com/Gligorijes/Playstore-game-with-no-name">Source &amp; README</a>
     </div>
-    <div class="note">APK je debug-potpisan za testiranje (Android 7.1+). Ime „Chainoku“ je zasad radno — konačno ime se bira kasnije.</div>
+    <div class="note">APK 0.12.1 (versionCode 13) je debug-potpisan za testiranje (Android 7.1+); AAB za Play je u istom <a href="https://github.com/Gligorijes/Playstore-game-with-no-name/releases/tag/v0.12.1" style="color:var(--cyan)">GitHub Release-u</a>. Ime „Chainoku“ je zasad radno — konačno ime se bira kasnije.</div>
   </header>
 
-  <h2>SCREENSHOTS</h2>
+  <h2>SCREENSHOTS (WINDOWS 360×640)</h2>
   <div class="gallery">
     <figure><a href="screenshots/menu.png"><img src="screenshots/menu.png" alt="Glavni meni"></a><figcaption>GLAVNI MENI · DAILY | WEEKLY | PUZZLES</figcaption></figure>
     <figure><a href="screenshots/continue.png"><img src="screenshots/continue.png" alt="Continue posle gasenja aplikacije"></a><figcaption>CONTINUE POSLE APP KILL</figcaption></figure>
+    <figure><a href="screenshots/confirm.png"><img src="screenshots/confirm.png" alt="Potvrda pre brisanja sacuvane partije"></a><figcaption>DISCARD SAVED RUN? · POTVRDA</figcaption></figure>
     <figure><a href="screenshots/tutorial.png"><img src="screenshots/tutorial.png" alt="Prvo pokretanje - tutorijal"></a><figcaption>PRVO POKRETANJE · TUTORIJAL</figcaption></figure>
     <figure><a href="screenshots/weekly.png"><img src="screenshots/weekly.png" alt="Weekly Gauntlet"></a><figcaption>WEEKLY GAUNTLET · NO HINTS</figcaption></figure>
     <figure><a href="screenshots/weekly_pause.png"><img src="screenshots/weekly_pause.png" alt="Weekly pauza"></a><figcaption>PAUZA · WEEKLY GAUNTLET</figcaption></figure>
@@ -100,20 +102,29 @@
     <figure><a href="screenshots/settings.png"><img src="screenshots/settings.png" alt="Settings"></a><figcaption>SETTINGS · FULL / LITE</figcaption></figure>
   </div>
 
+  <h2>NA TELEFONU · GALAXY A56 5G (1080×2340)</h2>
+  <div class="gallery">
+    <figure><a href="device/menu_continue.png"><img src="device/menu_continue.png" alt="Telefon - meni sa CONTINUE"></a><figcaption>UPDATE 0.12 → 0.12.1 · SAČUVANA PARTIJA</figcaption></figure>
+    <figure><a href="device/confirm_pause.png"><img src="device/confirm_pause.png" alt="Telefon - potvrda u pauzi"></a><figcaption>PAUZA → NEW RUN · POTVRDA</figcaption></figure>
+    <figure><a href="device/rescue_after_continue.png"><img src="device/rescue_after_continue.png" alt="Telefon - OUT OF TAPS posle CONTINUE"></a><figcaption>KILL NA ZADNJEM TAPU → CONTINUE · 5 / 5</figcaption></figure>
+    <figure><a href="device/playable_after_rescue.png"><img src="device/playable_after_rescue.png" alt="Telefon - tabla posle rescue-a i CONTINUE"></a><figcaption>RESCUE → KILL → CONTINUE · TABLA ŽIVA (6 / 8)</figcaption></figure>
+  </div>
+
   <h2>ŠTA JE UNUTRA</h2>
   <div class="features">
+    <div class="card"><b>Popravke CONTINUE-a (0.12.1)</b><span>Poslednji tap se snima odmah, pa gašenje na 0 tapova ne vraća tap: CONTINUE ponovo otvara OUT OF TAPS (ili GAME OVER u Daily/Weekly). Rescue tapovi (ExtraTaps) se čuvaju u 22. polju saved bloba i vraćaju pre ponavljanja tapova, pa tabla posle rescue-a + gašenja ostaje igriva. NEW RUN (meni i pauza), DAILY i WEEKLY pitaju DISCARD SAVED RUN? sa KEEP RUN; puzle ne brišu sačuvanu partiju.</span></div>
     <div class="card"><b>Teži balans (0.12)</b><span>Rezervni tapovi su svedeni sa procentualnog slack-a na: runde 1–2 +70% (min 2), runde 3–6 +4, 7–14 +3, 15+ +2. Rescue daje max(3, 15% budžeta). U simulaciji „tapni najmanji broj“ bot sada pada oko 7. nivoa (ranije 26+). Streak množitelj je ograničen na ×5, a pragovi rangova su prekalibrisani (vrh 35.000).</span></div>
     <div class="card"><b>Pošteni hintovi</b><span>3 besplatna hinta po partiji (HINT ×3), posle toga nagradna reklama daje još jedan hint (HINT • AD, simulirana reklama). Daily i Weekly nemaju hintove (NO HINTS). U Puzzle modu hint je dozvoljen, ali čišćenje sa hintom vredi najviše 1 zvezdicu.</span></div>
-    <div class="card"><b>CONTINUE posle app kill + auto-save</b><span>Endless, Daily i Weekly partija se snimaju posle svake „sletele“ promene (seed, nivo, skor, streak, rescue-i, hintovi, tapovi tekuće table, pace, statistika). Ako Android ugasi igru, meni nudi CONTINUE (LEVEL n • SCORE s) + NEW RUN; CONTINUE tiho ponovo odigra tapove i vrati tablu, pending poene i streak. Daily/Weekly pokušaj se troši na startu, pa gašenje ne vraća pokušaj.</span></div>
-    <div class="card"><b>Prvi minut</b><span>Novi profil sada ide pravo u tutorijal (bez menija). Na Androidu Back na glavnom meniju izlazi iz igre. Tablet/portrait skaliranje čuva najmanje 1080×1920 tako da se HUD i kartice ne seku.</span></div>
+    <div class="card"><b>CONTINUE posle app kill + auto-save</b><span>Endless, Daily i Weekly partija se snimaju posle svakog poteza (seed, nivo, skor, streak, rescue-i, hintovi, tapovi tekuće table, pace, statistika). Ako Android ugasi igru, meni nudi CONTINUE (LEVEL n • SCORE s) + NEW RUN; CONTINUE tiho ponovo odigra tapove i vrati tablu, pending poene i streak. Daily/Weekly pokušaj se troši na startu, pa gašenje ne vraća pokušaj.</span></div>
+    <div class="card"><b>Prvi minut</b><span>Novi profil odmah ide u tutorijal (bez menija). Na Androidu Back na glavnom meniju izlazi iz igre. Tablet/portrait skaliranje čuva najmanje 1080×1920 tako da se HUD i kartice ne seku; HUD i meni su unutar safe-area (notch/gesture bar).</span></div>
     <div class="card"><b>Weekly Gauntlet · 5 tabli, 3 pokušaja</b><span>Novi seed svakog ponedeljka (isti za sve igrače): 5 tabli (tierovi 1–5), bez rescue-a i hintova, 3 pokušaja nedeljno, nedeljni best + countdown, GAUNTLET CLEARED / WEEKLY DONE i SHARE sa Play linkom.</span></div>
     <div class="card"><b>Best-Run Pace · duh tvoje najbolje partije</b><span>Za najbolju partiju pamte se kumulativni skorovi posle svake očišćene table; info strip uživo pokazuje VS BEST RUN +120 AHEAD / −40 BEHIND / DEAD EVEN.</span></div>
     <div class="card"><b>Chain Rank · 10 rangova + 12 Puzzles</b><span>ROOKIE → CHAIN LEGEND; pragovi 0 / 400 / 1.200 / 3.000 / 5.000 / 8.000 / 12.000 / 17.000 / 25.000 / 35.000. Puzzles: 3★ na paru bez hint-a, 2★ do polu-slack-a, 1★ unutar budžeta ili sa hintom; 36 zvezdica, otključavanje redom, SHARE.</span></div>
-    <div class="card"><b>Share sa Play linkom + offline</b><span>Sve četiri SHARE poruke (run, Daily, Weekly, Puzzle) sada nose Play Store link (važi kad igra izađe). Igra je i dalje potpuno offline tokom igranja: bez INTERNET dozvole, reklame su simulirane, telemetrija je lokalni JSONL.</span></div>
+    <div class="card"><b>Share sa Play linkom + offline</b><span>Sve četiri SHARE poruke (run, Daily, Weekly, Puzzle) nose Play Store link (važi kad igra izađe). Igra je i dalje potpuno offline tokom igranja: bez INTERNET dozvole, reklame su simulirane, telemetrija je lokalni JSONL.</span></div>
   </div>
 
   <footer>
-    Alpha 0.12 · EditMode 34/34 · PlayMode 29/29<br>
+    Alpha 0.12.1 · EditMode 35/35 · PlayMode 35/35 · provereno na Galaxy A56 5G (Android 17)<br>
     <a href="https://github.com/Gligorijes/Playstore-game-with-no-name">github.com/Gligorijes/Playstore-game-with-no-name</a>
   </footer>
 </div>
