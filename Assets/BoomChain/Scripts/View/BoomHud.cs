@@ -34,9 +34,10 @@ namespace BoomChain.View
         private Text _bestValue;
         private Text _hintLabel;
         private Text _specialRule;
+        private Text _rule1;
+        private Text _rule2;
 
         private HudButton _hintButton;
-        private HudButton _restartButton;
         private HudButton _pauseButton;
         private HudButton _zoomInButton;
         private HudButton _zoomOutButton;
@@ -113,7 +114,6 @@ namespace BoomChain.View
         private Coroutine _replayEndCo;
 
         public HudButton HintButton { get { return _hintButton; } }
-        public HudButton RestartButton { get { return _restartButton; } }
         public HudButton PauseButton { get { return _pauseButton; } }
         public HudButton ZoomInButton { get { return _zoomInButton; } }
         public HudButton ZoomOutButton { get { return _zoomOutButton; } }
@@ -185,32 +185,31 @@ namespace BoomChain.View
             _bestValue = UiKit.NewText(bestChip.transform, "BestValue", "0", 46, BoomPalette.Gold, TextAnchor.UpperRight, FontStyle.Bold);
             _bestValue.rectTransform.Place(new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-18f, -42f), new Vector2(226f, 58f));
 
-            // PAUSE pill under the taps card (big, easy to hit).
-            _pauseButton = MakeButton(root, "Pause", "PAUSE", 26, BoomPalette.Rgb(26, 22, 72, 244), BoomPalette.Rgb(214, 224, 255),
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(36f, -176f), new Vector2(196f, 116f), true);
-
-            // Rules card: two lines on a glass plate between PAUSE/SKIP and the board.
+            // Rules / live info card: two lines on a glass plate between the top cards and the board.
+            // During the tutorial run it explains the rules; afterwards BoomApp feeds it live rank,
+            // pace or puzzle status via SetInfoLines.
             Image rulesCard = UiKit.NewImage(root, "RulesCard", ProcSprites.RoundedRectGradient, BoomPalette.Rgb(10, 9, 40, 198), true);
-            rulesCard.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -300f), new Vector2(1000f, 88f));
+            rulesCard.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -262f), new Vector2(1000f, 88f));
             UiStyle.GlossAndOutline(rulesCard, new Vector2(1000f, 88f), BoomPalette.WithAlpha(BoomPalette.NeonViolet, 0.28f), 0.05f);
-            Text rule1 = UiKit.NewText(rulesCard.transform, "Rule1",
-                "Tap a gem to hit it. At 0 it bursts and hits every neighbour by 1.", 28, BoomPalette.Rgb(210, 222, 255, 250), TextAnchor.MiddleCenter);
-            rule1.rectTransform.PlaceInCenter(new Vector2(0f, 20f), new Vector2(970f, 34f));
-            Text rule2 = UiKit.NewText(rulesCard.transform, "Rule2",
-                "Clear each board before its taps run out  •  clean clears build your streak", 28, BoomPalette.Rgb(182, 198, 244, 244), TextAnchor.MiddleCenter);
-            rule2.rectTransform.PlaceInCenter(new Vector2(0f, -19f), new Vector2(970f, 34f));
+            _rule1 = UiKit.NewText(rulesCard.transform, "Rule1",
+                "Tap a gem to hit it. At 0 it bursts and hits every neighbour by 1.", 28, BoomPalette.Rgb(214, 226, 255, 250), TextAnchor.MiddleCenter, FontStyle.Bold);
+            _rule1.rectTransform.PlaceInCenter(new Vector2(0f, 20f), new Vector2(970f, 34f));
+            _rule2 = UiKit.NewText(rulesCard.transform, "Rule2",
+                "Clear each board before its taps run out  •  clean clears build your streak", 28, BoomPalette.Rgb(186, 202, 244, 244), TextAnchor.MiddleCenter, FontStyle.Bold);
+            _rule2.rectTransform.PlaceInCenter(new Vector2(0f, -19f), new Vector2(970f, 34f));
 
-            // Third line: only visible on levels that contain bombs or stones.
+            // Third line: bombs / stones on endless boards, or the star thresholds in Puzzles.
             _specialRule = UiKit.NewText(root, "SpecialRule", "", 30, BoomPalette.Gold, TextAnchor.MiddleCenter, FontStyle.Bold);
-            _specialRule.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -396f), new Vector2(1040f, 40f));
+            _specialRule.rectTransform.Place(new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -356f), new Vector2(1040f, 40f));
 
-            // Bottom action buttons: big glossy pills with soft shadows.
+            // Bottom action buttons: big glossy pills with soft shadows. PAUSE sits bottom-right so
+            // it is thumb-friendly; restarting lives safely inside the pause panel.
             _hintButton = MakeButton(root, "Hint", "HINT", 50, BoomPalette.Rgb(64, 92, 255, 255), BoomPalette.Rgb(246, 249, 255),
                 new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(48f, 46f), new Vector2(466f, 168f), true);
-            _restartButton = MakeButton(root, "Restart", "NEW RUN", 50, BoomPalette.Rgb(34, 26, 88, 255), BoomPalette.Rgb(232, 238, 255),
+            _pauseButton = MakeButton(root, "Pause", "PAUSE", 48, BoomPalette.Rgb(30, 24, 82, 255), BoomPalette.Rgb(232, 238, 255),
                 new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-48f, 46f), new Vector2(466f, 168f), true);
 
-            // Zoom buttons, stacked above NEW RUN on the right edge.
+            // Zoom buttons, stacked above PAUSE on the right edge.
             _zoomOutButton = MakeButton(root, "ZoomOut", "−", 64, BoomPalette.Rgb(24, 20, 68, 244), BoomPalette.TextMain,
                 new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-44f, 236f), new Vector2(116f, 116f), true);
             _zoomInButton = MakeButton(root, "ZoomIn", "+", 62, BoomPalette.Rgb(24, 20, 68, 244), BoomPalette.TextMain,
@@ -517,16 +516,17 @@ namespace BoomChain.View
 
         // ------------------------------------------------------------------ updates from the app
 
-        public void SetLevel(int round, bool daily = false, bool puzzle = false)
+        public void SetLevel(int round, bool daily = false, bool puzzle = false, int weeklyTotal = 0)
         {
-            _levelText.text = puzzle ? "PUZZLE " + round : daily ? "DAILY " + round : "LEVEL " + round;
+            bool weekly = weeklyTotal > 0;
+            _levelText.text = puzzle ? "PUZZLE " + round : daily ? "DAILY " + round : weekly ? "WEEKLY " + round + " / " + weeklyTotal : "LEVEL " + round;
             if (_levelShadow != null)
             {
                 _levelShadow.text = _levelText.text;
-                _levelShadow.color = daily || puzzle ? BoomPalette.WithAlpha(BoomPalette.Gold, 0.50f) : new Color(0.01f, 0.02f, 0.05f, 0.55f);
+                _levelShadow.color = daily || puzzle || weekly ? BoomPalette.WithAlpha(BoomPalette.Gold, 0.50f) : new Color(0.01f, 0.02f, 0.05f, 0.55f);
             }
-            if (_levelGlow != null) _levelGlow.color = BoomPalette.WithAlpha(daily || puzzle ? BoomPalette.Gold : BoomPalette.Tile3Cool, 0.16f);
-            int key = round + (daily ? 100000 : 0) + (puzzle ? 200000 : 0);
+            if (_levelGlow != null) _levelGlow.color = BoomPalette.WithAlpha(daily || puzzle || weekly ? BoomPalette.Gold : BoomPalette.Tile3Cool, 0.16f);
+            int key = round + (daily ? 100000 : 0) + (puzzle ? 200000 : 0) + (weekly ? 400000 + weeklyTotal * 1000 : 0);
             if (key != _shownLevel)
             {
                 bool animate = _shownLevel >= 0;
@@ -585,10 +585,15 @@ namespace BoomChain.View
             _hintLabel.text = text ?? string.Empty;
         }
 
-        /// <summary>Bottom-right action label: NEW RUN in endless, RETRY in puzzle mode.</summary>
-        public void SetRestartLabel(string label)
+        /// <summary>Two lines of the top info card (rules during onboarding, live rank/pace/puzzle status later).</summary>
+        public void SetInfoLines(string line1, string line2, bool highlightSecond = false)
         {
-            if (_restartButton != null) _restartButton.Label.text = string.IsNullOrEmpty(label) ? "NEW RUN" : label;
+            if (_rule1 != null) _rule1.text = line1 ?? string.Empty;
+            if (_rule2 != null)
+            {
+                _rule2.text = line2 ?? string.Empty;
+                _rule2.color = highlightSecond ? BoomPalette.Gold : BoomPalette.Rgb(186, 202, 244, 244);
+            }
         }
 
         /// <summary>Extra rule line shown only on levels with bombs or stones.</summary>

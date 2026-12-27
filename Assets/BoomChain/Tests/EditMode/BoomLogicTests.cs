@@ -1632,6 +1632,108 @@ namespace BoomChain.Tests
             StringAssert.Contains("Can you beat it?", share);
         }
 
+        // ------------------------------------------------------------------ alpha 0.11: weekly gauntlet + best-run pace
+
+        [Test]
+        public void WeeklyChallenge_WeekKeys_Seeds_Countdown_AndShareText()
+        {
+            Assert.AreEqual(5, WeeklyChallenge.Boards);
+            Assert.AreEqual(3, WeeklyChallenge.MaxAttempts);
+
+            // 2026-12-21 is a Monday; the whole week (Mon-Sun) shares the same key.
+            Assert.AreEqual(20261221, WeeklyChallenge.WeekKey(new DateTime(2026, 12, 21)));
+            Assert.AreEqual(20261221, WeeklyChallenge.WeekKey(new DateTime(2026, 12, 23, 15, 30, 0)));
+            Assert.AreEqual(20261221, WeeklyChallenge.WeekKey(new DateTime(2026, 12, 27, 23, 59, 59)));
+            Assert.AreEqual(20261228, WeeklyChallenge.WeekKey(new DateTime(2026, 12, 28, 0, 0, 0)));
+            // Year boundary: Sun 2027-01-03 still belongs to the week of Mon 2026-12-28; Mon 2027-01-04 starts a new one.
+            Assert.AreEqual(20261228, WeeklyChallenge.WeekKey(new DateTime(2027, 1, 3, 12, 0, 0)));
+            Assert.AreEqual(20270104, WeeklyChallenge.WeekKey(new DateTime(2027, 1, 4)));
+            Assert.AreEqual(20261228, WeeklyChallenge.NextWeekKey(20261221));
+            Assert.AreEqual(20270104, WeeklyChallenge.NextWeekKey(20261228));
+            Assert.AreEqual(20261221, WeeklyChallenge.PrevWeekKey(20261228));
+
+            // Seeds: deterministic, equal inside a week, unique across a long stretch of weeks, platform independent.
+            int monday = WeeklyChallenge.WeekKey(new DateTime(2026, 12, 21));
+            Assert.AreEqual(WeeklyChallenge.SeedFor(monday), WeeklyChallenge.SeedFor(WeeklyChallenge.WeekKey(new DateTime(2026, 12, 27))));
+            var seeds = new HashSet<ulong>();
+            int key = monday;
+            for (int w = 0; w < 80; w++)
+            {
+                ulong a = WeeklyChallenge.SeedFor(key);
+                Assert.AreEqual(a, WeeklyChallenge.SeedFor(key), "seed is deterministic");
+                Assert.IsTrue(seeds.Add(a), "weekly seeds never repeat: " + key);
+                key = WeeklyChallenge.NextWeekKey(key);
+            }
+            Assert.AreNotEqual(WeeklyChallenge.SeedFor(monday), WeeklyChallenge.SeedFor(20261228));
+            Assert.AreNotEqual(DailyChallenge.SeedFor(monday), WeeklyChallenge.SeedFor(monday), "weekly seed is not the Daily seed");
+
+            // Countdown: always to next Monday 00:00 local time.
+            Assert.AreEqual(TimeSpan.FromDays(7), WeeklyChallenge.TimeUntilNextWeek(new DateTime(2026, 12, 21, 0, 0, 0)));
+            Assert.AreEqual(TimeSpan.FromSeconds(1), WeeklyChallenge.TimeUntilNextWeek(new DateTime(2026, 12, 27, 23, 59, 59)));
+            Assert.AreEqual(new TimeSpan(4, 12, 0, 0), WeeklyChallenge.TimeUntilNextWeek(new DateTime(2026, 12, 23, 12, 0, 0)));
+            Assert.AreEqual(new TimeSpan(6, 23, 59, 59), WeeklyChallenge.TimeUntilNextWeek(new DateTime(2026, 12, 21, 0, 0, 1)));
+            Assert.AreEqual(TimeSpan.FromDays(7), WeeklyChallenge.TimeUntilNextWeek(new DateTime(2026, 12, 28, 0, 0, 0)), "Monday 00:00 starts a fresh 7-day week");
+
+            // Share text: week label, score, boards cleared of 5, chain, tries used, call to action.
+            Assert.AreEqual("Week of Dec 21", WeeklyChallenge.WeekLabel(monday));
+            string share = WeeklyChallenge.ShareText(monday, 12340, 3, 14, 2);
+            StringAssert.Contains("Chainoku Weekly Gauntlet", share);
+            StringAssert.Contains("Week of Dec 21", share);
+            StringAssert.Contains("Score 12,340", share);
+            StringAssert.Contains("3/5 boards cleared", share);
+            StringAssert.Contains("Best chain \u00D714", share);
+            StringAssert.Contains("Tries used: 2/3", share);
+            StringAssert.Contains("Can you beat this week's Gauntlet? #Chainoku", share);
+            StringAssert.Contains("5/5 boards cleared", WeeklyChallenge.ShareText(monday, 0, 9, 0, 2)); // boards clamp to 5
+            StringAssert.Contains("0/5 boards cleared", WeeklyChallenge.ShareText(monday, 0, -3, 0, 2)); // negative clamps to 0
+            StringAssert.Contains("Tries used: 1/3", WeeklyChallenge.ShareText(monday, 5, 1, 2, 0)); // at least 1
+            StringAssert.Contains("Tries used: 3/3", WeeklyChallenge.ShareText(monday, 5, 1, 2, 77)); // at most MaxAttempts
+            Assert.IsFalse(WeeklyChallenge.ShareText(monday, 5, 1, 0, 1).Contains("Best chain"), "no chain note when chain is 0");
+            StringAssert.Contains("board cleared", WeeklyChallenge.ShareText(monday, 5, 1, 2, 1));
+        }
+
+        [Test]
+        public void BestRunPace_EncodeDecode_AndDescribe()
+        {
+            Assert.AreEqual(string.Empty, BestRunPace.Encode(null));
+            Assert.AreEqual(string.Empty, BestRunPace.Encode(new int[0]));
+            Assert.AreEqual("810,1900,4200", BestRunPace.Encode(new[] { 810, 1900, 4200 }));
+            CollectionAssert.AreEqual(new[] { 810, 1900, 4200 }, BestRunPace.Decode("810,1900,4200"));
+            CollectionAssert.AreEqual(new[] { 0, 5 }, BestRunPace.Decode("-7,5"));
+            CollectionAssert.AreEqual(new[] { 810, 0, 4200 }, BestRunPace.Decode("810,x,-5,4200"));
+            CollectionAssert.AreEqual(new int[0], BestRunPace.Decode(null));
+            CollectionAssert.AreEqual(new int[0], BestRunPace.Decode(""));
+            Assert.AreEqual(400, BestRunPace.Decode(BestRunPace.Encode(Enumerable.Repeat(7, 450).ToList())).Length, "splits are capped");
+
+            bool ahead;
+            // No pace yet.
+            StringAssert.Contains("SET IT WITH YOUR FIRST CLEAR", BestRunPace.Describe(null, 0, 0, 0, out ahead));
+            Assert.IsFalse(ahead);
+            Assert.AreEqual("VS BEST RUN  \u2022  810 TO BEAT", BestRunPace.Describe(new int[0], 0, 0, 810, out ahead), "legacy best without saved splits still shows a target");
+            Assert.IsFalse(ahead);
+            // Pace exists, no board cleared yet this run.
+            int[] pace = { 810, 1900, 4200 };
+            Assert.AreEqual("VS BEST RUN  \u2022  5,000 TO BEAT", BestRunPace.Describe(pace, 0, 0, 5000, out ahead));
+            Assert.IsFalse(ahead);
+            // Ahead / behind / even at the same completed-board count.
+            Assert.AreEqual("VS BEST RUN  \u2022  +90 AHEAD", BestRunPace.Describe(pace, 1, 900, 5000, out ahead));
+            Assert.IsTrue(ahead);
+            Assert.AreEqual("VS BEST RUN  \u2022  \u2212100 BEHIND", BestRunPace.Describe(pace, 2, 1800, 5000, out ahead));
+            Assert.IsFalse(ahead);
+            Assert.AreEqual("VS BEST RUN  \u2022  DEAD EVEN", BestRunPace.Describe(pace, 2, 1900, 5000, out ahead));
+            Assert.IsFalse(ahead);
+            Assert.AreEqual("VS BEST RUN  \u2022  +300 AHEAD", BestRunPace.Describe(pace, 3, 4500, 5000, out ahead));
+            Assert.IsTrue(ahead);
+            // Past the best run's last split: compare with its last cumulative score.
+            Assert.AreEqual("VS BEST RUN  \u2022  \u2212200 BEHIND", BestRunPace.Describe(pace, 5, 4000, 5000, out ahead));
+            Assert.IsFalse(ahead);
+            Assert.AreEqual("VS BEST RUN  \u2022  +100 AHEAD", BestRunPace.Describe(pace, 9, 4300, 5000, out ahead));
+            Assert.IsTrue(ahead);
+            // Big numbers use invariant thousands separators.
+            Assert.AreEqual("VS BEST RUN  \u2022  +1,000 AHEAD", BestRunPace.Describe(new[] { 500 }, 1, 1500, 0, out ahead));
+            StringAssert.Contains("+12,345 AHEAD", BestRunPace.Describe(new[] { 1000 }, 1, 13345, 0, out ahead));
+        }
+
         // ------------------------------------------------------------------ diagnostics
 
         [Test]

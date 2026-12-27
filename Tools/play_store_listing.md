@@ -1,4 +1,4 @@
-# Chainoku — Play Store listing (ASO paket, alpha 0.10)
+# Chainoku — Play Store listing (ASO paket, alpha 0.11)
 
 Sve ispod je tekst koji se kopira u Play Console (App content / Main store listing) plus checklista
 za grafiku i odgovore za Data safety. Naslovi i kratki opisi su tvrdo ograničeni (30 / 80 znakova).
@@ -34,6 +34,11 @@ DAILY CHALLENGE
 Everyone gets the same date-seeded board sequence today. You have 3 tries, no rescues, and one
 shared score to compare. Come back tomorrow to keep your daily streak alive — and unlock colour
 themes along the way (2, 3, 7 and 14-day milestones).
+
+WEEKLY GAUNTLET & BEST-RUN PACE
+Every week brings a new 5-board Gauntlet with the same boards for everyone and three tries. Chase
+your weekly best, then race your own best run while you play: the HUD pace strip shows if you are
+ahead of or behind your personal best score, board by board.
 
 CHAIN RANK & PUZZLES
 Climb 10 Chain Ranks (Rookie to Chain Legend) with your best score and watch the progress bar
@@ -95,6 +100,11 @@ DNEVNI IZAZOV
 Svi dobijaju isti niz tabla za taj datum. Imaš 3 pokušaja, bez rescue-a, i jedan rezultat za
 poređenje. Vrati se sutra da sačuvaš dnevni streak i otključaš teme boja (2, 3, 7 i 14 dana).
 
+NEDELJNI GAUNTLET I BEST-RUN PACE
+Svake nedelje stiže novi Gauntlet od 5 tabli — iste table za sve igrače i tri pokušaja. Juri
+nedeljni najbolji skor, a onda se trkaj sa svojom najboljom partijom: HUD info traka pokazuje
+da li si ispred ili iza ličnog rekorda, tablu po tablu.
+
 CHAIN RANK I PUZZLES
 Napreduj kroz 10 Chain Rank-ova (Rookie do Chain Legend) sa najboljim skorom i gledaj kako se
 puni progress bar. Zatim uzmi 12 fiksnih puzli koje su iste za sve igrače: očisti tablu na paru
@@ -130,8 +140,9 @@ Predlog 6 screenshotova sa natpisima (redom kojim idu u Play):
 3. Veća tabla sa zlatnim bombama i kamenjem — *Gold ×2 bombs and stones: plan around them.*
 4. „MEGA CHAIN ×N“ / LEVEL CLEAR baner sa streak množiteljem — *Build a STREAK. Multiply the bonus.*
 5. Daily Challenge ili Game Over „NEXT TRY • 2 LEFT“ — *Same Daily Challenge for everyone. 3 tries a day.*
-6. PUZZLES stranica sa zvezdicama (MASTERED / PLAY / LOCKED) ili Chain Rank pilula — *12 puzzles. 36 stars. 10 ranks to climb.*
-7. Profile stranica sa dostignućima/delimično otključanim temama — *18 achievements. 6 themes to unlock.*
+6. WEEKLY GAUNTLET tabla (HUD `WEEKLY n / 5`, info strip sa rangom i pace-om) — *New 5-board Gauntlet every week. 3 tries.*
+7. PUZZLES stranica sa zvezdicama (MASTERED / PLAY / LOCKED) ili Chain Rank pilula — *12 puzzles. 36 stars. 10 ranks to climb.*
+8. Profile stranica sa dostignućima/delimično otključanim temama — *18 achievements. 6 themes to unlock.*
 
 ## 4. Play Console — App content odgovori (predlog)
 

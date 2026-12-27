@@ -50,7 +50,6 @@ namespace BoomChain.Tests
         private static void SetHudButtons(BoomApp app, bool active)
         {
             app.Hud.HintButton.Rect.gameObject.SetActive(active);
-            app.Hud.RestartButton.Rect.gameObject.SetActive(active);
             app.Hud.PauseButton.Rect.gameObject.SetActive(active);
             app.Hud.ZoomInButton.Rect.gameObject.SetActive(active);
             app.Hud.ZoomOutButton.Rect.gameObject.SetActive(active);
@@ -59,8 +58,8 @@ namespace BoomChain.Tests
         private static bool IsOnHudButton(BoomApp app, int cell)
         {
             Vector2 p = CellToScreen(app, cell);
-            return app.Hud.HintButton.Contains(p) || app.Hud.RestartButton.Contains(p) ||
-                   app.Hud.PauseButton.Contains(p) || app.Hud.ZoomInButton.Contains(p) || app.Hud.ZoomOutButton.Contains(p);
+            return app.Hud.HintButton.Contains(p) || app.Hud.PauseButton.Contains(p) ||
+                   app.Hud.ZoomInButton.Contains(p) || app.Hud.ZoomOutButton.Contains(p);
         }
 
         private static void CheckFits(Text t, float maxWidth, string what)
@@ -716,19 +715,29 @@ namespace BoomChain.Tests
         }
 
         [UnityTest]
-        public IEnumerator RestartButton_Works_AndThereIsNoSkipExploit()
+        public IEnumerator PauseButton_ReplacesQuickRestart_AndThereIsNoSkipOrRestartExploit()
         {
             yield return Setup(1, Seed);
             ulong seedBefore = _app.RunSeed;
+            Assert.IsNull(FindText(_app, "SkipButtonText"), "the old free-skip button must not exist in the HUD");
+            Assert.IsNull(FindText(_app, "RestartButtonText"), "there is no instant restart button in the HUD any more");
+            Assert.IsNotNull(_app.Hud.PauseButton);
+            Assert.IsTrue(_app.Hud.PauseButton.Rect.gameObject.activeInHierarchy);
+            Assert.AreEqual("PAUSE", _app.Hud.PauseButton.Label.text);
+
             SetHudButtons(_app, false);
             int cell = FirstCellWithThreshold(_app.Session.Level, 2);
             yield return PressCell(_app, cell);
             yield return WaitTapSettled(_app);
             Assert.AreEqual(1, _app.Session.TapsUsed);
-            Assert.IsNull(FindText(_app, "SkipButtonText"), "the old free-skip button must not exist in the HUD");
-            SetHudButtons(_app, true);
 
-            _app.PressAt(ButtonCenterToScreen(_app.Hud.RestartButton)); // NEW RUN
+            // The big bottom action PAUSE opens the pause panel; NEW RUN lives inside it.
+            SetHudButtons(_app, true);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            Assert.AreEqual("NEW RUN", _app.Hud.OverlayTertiaryButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton)); // NEW RUN
             yield return null;
             yield return null;
             Assert.AreEqual(1, _app.RoundNumber, "NEW RUN restarts at round 1");
@@ -736,8 +745,8 @@ namespace BoomChain.Tests
             Assert.AreEqual(0, _app.Score);
             Assert.IsFalse(_app.Session.IsOver);
             Assert.IsNotNull(_app.Board);
+            Assert.IsFalse(_app.OverlayVisible);
             Assert.AreNotEqual(seedBefore, _app.RunSeed, "a fresh run gets a new random seed");
-            Assert.AreEqual("NEW RUN", _app.Hud.RestartButton.Label.text);
         }
 
         [UnityTest]
@@ -756,7 +765,7 @@ namespace BoomChain.Tests
 
             yield return PressCell(_app, target); // cascade is running now
             Assert.IsTrue(_app.IsBusy);
-            _app.PressAt(ButtonCenterToScreen(_app.Hud.RestartButton)); // NEW RUN mid-cascade
+            _app.StartRunFromUi(); // same path as PAUSE -> NEW RUN, fired mid-cascade
             yield return null;
             yield return new WaitForSecondsRealtime(0.9f);
 
@@ -1272,10 +1281,15 @@ namespace BoomChain.Tests
             Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"tutorial_done\"")), "tutorial_done logged");
             Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"run_start\"") && e.Contains("\"tutorial\":true")), "tutorial run_start logged");
             Assert.IsTrue(log.Any(e => e.Contains("\"e\":\"board_clear\"") && e.Contains("\"round\":1")), "board_clear logged");
+            StringAssert.StartsWith("Tap a gem to hit it", FindText(_app, "Rule1").text, "the first run keeps the rules card");
 
-            // The next NEW RUN is a normal run (the tutorial never comes back).
+            // The next NEW RUN (PAUSE -> NEW RUN) is a normal run: the tutorial never comes back and
+            // the top card switches from the static rules to the live rank / pace info.
             SetHudButtons(_app, true);
-            _app.PressAt(ButtonCenterToScreen(_app.Hud.RestartButton));
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton)); // NEW RUN
             yield return null;
             yield return null;
             Assert.IsFalse(_app.TutorialActive, "tutorial is not repeated");
@@ -1283,6 +1297,7 @@ namespace BoomChain.Tests
             Assert.AreEqual(1, _app.RoundNumber);
             Assert.AreEqual(0, _app.Score);
             Assert.IsTrue(_app.TutorialDone);
+            StringAssert.StartsWith("NEXT RANK", FindText(_app, "Rule1").text, "returning runs show the live rank target");
         }
 
         [UnityTest]
@@ -1314,10 +1329,14 @@ namespace BoomChain.Tests
             Assert.IsNotNull(_app.Board);
             Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"tutorial_skip\"")), "tutorial_skip logged");
 
-            // A new run from the HUD now starts a normal game straight away.
-            _app.PressAt(ButtonCenterToScreen(_app.Hud.RestartButton));
+            // A new run from PAUSE now starts a normal game straight away.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayTertiaryButton)); // NEW RUN
             yield return null;
             yield return null;
+            Assert.IsFalse(_app.OverlayVisible);
             Assert.IsFalse(_app.TutorialActive, "the tutorial is not repeated after it was skipped");
             Assert.AreEqual(1, _app.RoundNumber);
             Assert.AreEqual(0, _app.Score);
@@ -1452,10 +1471,29 @@ namespace BoomChain.Tests
             Text score = FindText(_app, "Score");
             Text special = FindText(_app, "SpecialRule");
             Assert.IsNotNull(rule1); Assert.IsNotNull(rule2); Assert.IsNotNull(score); Assert.IsNotNull(special);
-            Assert.LessOrEqual(rule1.preferredWidth, 1030f, "rule line 1 overflows: " + rule1.preferredWidth);
-            Assert.LessOrEqual(rule2.preferredWidth, 1030f, "rule line 2 overflows: " + rule2.preferredWidth);
+            // Returning-run info card (Setup(5) is a normal run, so it shows rank + pace, not the rules).
+            StringAssert.Contains("NEXT RANK", rule1.text);
+            StringAssert.Contains("SPARK AT 400", rule1.text);
+            StringAssert.Contains("BEST RUN PACE", rule2.text);
+            Assert.LessOrEqual(rule1.preferredWidth, 960f, "info line 1 overflows: " + rule1.text);
+            Assert.LessOrEqual(rule2.preferredWidth, 960f, "info line 2 overflows: " + rule2.text);
+            _app.Hud.SetInfoLines("NEXT RANK  \u2022  GRANDMASTER AT 16,000  (12,345 TO GO)",
+                "VS BEST RUN  \u2022  \u2212123,456 BEHIND", false);
+            Assert.LessOrEqual(rule1.preferredWidth, 960f, "worst-case info line 1 overflows: " + rule1.text);
+            Assert.LessOrEqual(rule2.preferredWidth, 960f, "worst-case info line 2 overflows: " + rule2.text);
+            _app.Hud.SetInfoLines("BEST RUN PACE  \u2022  SET IT WITH YOUR FIRST CLEAR",
+                "VS BEST RUN  \u2022  +1,234,560 AHEAD", true);
+            Assert.LessOrEqual(rule1.preferredWidth, 960f, "starter pace line overflows: " + rule1.text);
+            Assert.LessOrEqual(rule2.preferredWidth, 960f, "ahead pace line overflows: " + rule2.text);
+            Assert.AreEqual(BoomPalette.Gold, rule2.color, "an ahead pace line is highlighted gold");
+            // Classic rules (used during the tutorial run) must fit too.
+            _app.Hud.SetInfoLines("Tap a gem to hit it. At 0 it bursts and hits every neighbour by 1.",
+                "Clear each board before its taps run out  \u2022  clean clears build your streak", false);
+            Assert.LessOrEqual(rule1.preferredWidth, 960f, "classic rule line 1 overflows: " + rule1.text);
+            Assert.LessOrEqual(rule2.preferredWidth, 960f, "classic rule line 2 overflows: " + rule2.text);
             Assert.IsTrue(special.text.Length > 0);
             Assert.LessOrEqual(special.preferredWidth, 1040f, "special rule line overflows: " + special.preferredWidth);
+            CheckFits(_app.Hud.PauseButton.Label, 380f, "PAUSE label");
 
             // Longest score line: big score plus streak.
             _app.Hud.SetScore(1234560, 9);
@@ -1616,19 +1654,27 @@ namespace BoomChain.Tests
             _app.Menu.SetRank(ChainRank.MenuTitle(65000), 1f, ChainRank.MenuDetail(65000));
             CheckFits(FindText(_app, "MenuRankNext"), 640f, "menu rank detail (top)");
             _app.Menu.SetRank(ChainRank.MenuTitle(0), 0f, ChainRank.MenuDetail(0));
-            CheckFits(_app.Menu.DailyButton.Label, 398f, "DAILY CHALLENGE label");
-            CheckFits(_app.Menu.PuzzlesButton.Label, 398f, "PUZZLES label");
-            _app.Menu.SetDaily("DONE  •  NEXT IN 23:59:59", "BEST 12,345,678  •  STREAK 14");
-            CheckFits(FindText(_app, "DailyInfoText"), 412f, "worst-case daily info line 1 (done)");
-            CheckFits(FindText(_app, "DailyInfoText2"), 412f, "worst-case daily info line 2 (done)");
-            _app.Menu.SetDaily("3 TRIES LEFT  •  STREAK 14", "BEST 12,345,678");
-            CheckFits(FindText(_app, "DailyInfoText"), 412f, "worst-case daily info line 1 (tries)");
-            CheckFits(FindText(_app, "DailyInfoText2"), 412f, "worst-case daily info line 2 (tries)");
-            _app.Menu.SetDaily("1 TRY LEFT  •  STREAK 14", "BEST 12,345,678");
-            CheckFits(FindText(_app, "DailyInfoText"), 412f, "worst-case daily info line 1 (last try)");
+            CheckFits(_app.Menu.DailyButton.Label, 252f, "DAILY label");
+            CheckFits(_app.Menu.WeeklyButton.Label, 252f, "WEEKLY label");
+            CheckFits(_app.Menu.PuzzlesButton.Label, 252f, "PUZZLES label");
+            _app.Menu.SetDaily("DONE  \u2022  NEXT 23:59:59", "BEST 12,345,678");
+            CheckFits(FindText(_app, "DailyInfoText"), 270f, "worst-case daily info line 1 (done)");
+            CheckFits(FindText(_app, "DailyInfoText2"), 270f, "worst-case daily info line 2 (done)");
+            _app.Menu.SetDaily("3 TRIES  \u2022  STREAK 14", "BEST 12,345,678");
+            CheckFits(FindText(_app, "DailyInfoText"), 270f, "worst-case daily info line 1 (tries)");
+            CheckFits(FindText(_app, "DailyInfoText2"), 270f, "worst-case daily info line 2 (tries)");
+            _app.Menu.SetDaily("1 TRY  \u2022  STREAK 14", "NO SCORE YET");
+            CheckFits(FindText(_app, "DailyInfoText"), 270f, "worst-case daily info line 1 (last try)");
+            _app.Menu.SetWeekly("DONE  \u2022  NEXT 23:59:59", "BEST 12,345,678");
+            CheckFits(FindText(_app, "WeeklyInfoText"), 270f, "worst-case weekly info line 1 (done)");
+            CheckFits(FindText(_app, "WeeklyInfoText2"), 270f, "worst-case weekly info line 2 (done)");
+            _app.Menu.SetWeekly("DONE  \u2022  NEXT 6d 23h", "BEST 12,345,678");
+            CheckFits(FindText(_app, "WeeklyInfoText"), 270f, "worst-case weekly info line 1 (long countdown)");
+            _app.Menu.SetWeekly("3 TRIES LEFT", "BEST 12,345,678");
+            CheckFits(FindText(_app, "WeeklyInfoText"), 270f, "weekly info line 1 (tries)");
             _app.Menu.SetPuzzlesInfo("36 / 36 STARS", "NEXT: PUZZLE 12");
-            CheckFits(FindText(_app, "PuzzleInfoText"), 412f, "puzzle info line 1");
-            CheckFits(FindText(_app, "PuzzleInfoText2"), 412f, "puzzle info line 2");
+            CheckFits(FindText(_app, "PuzzleInfoText"), 270f, "puzzle info line 1");
+            CheckFits(FindText(_app, "PuzzleInfoText2"), 270f, "puzzle info line 2");
             CheckFits(_app.Menu.ProfileButton.Label, 610f, "PROFILE label");
             CheckFits(FindText(_app, "HowToTitle"), 900f, "how-to title");
             for (int i = 1; i <= 5; i++)
@@ -1752,11 +1798,11 @@ namespace BoomChain.Tests
             yield return null;
 
             Assert.IsTrue(_app.MusicActive, "procedural ambient music runs while sound is on");
-            Assert.AreEqual("DAILY CHALLENGE", _app.Menu.DailyButton.Label.text);
+            Assert.AreEqual("DAILY", _app.Menu.DailyButton.Label.text);
             StringAssert.Contains("3 TRIES LEFT", _app.Menu.DailyInfoText);
             Assert.IsTrue(_app.Menu.DailyButton.Rect.gameObject.activeInHierarchy);
 
-            // Tap DAILY CHALLENGE: date-seeded run, no tutorial, 3 tries.
+            // Tap DAILY: date-seeded run, no tutorial, 3 tries.
             _app.PressAt(ButtonCenterToScreen(_app.Menu.DailyButton));
             yield return null;
             yield return null;
@@ -1841,7 +1887,7 @@ namespace BoomChain.Tests
             _app.ShowMainMenu();
             yield return null;
             StringAssert.Contains("DONE", _app.Menu.DailyInfoText);
-            StringAssert.Contains("NEXT IN", _app.Menu.DailyInfoText);
+            StringAssert.Contains("NEXT", _app.Menu.DailyInfoText);
             _app.PressAt(ButtonCenterToScreen(_app.Menu.DailyButton));
             yield return null;
             Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen, "no Daily tries left -> the button does not start a run");
@@ -1850,7 +1896,7 @@ namespace BoomChain.Tests
             // Next day: attempts reset, the alive streak keeps yesterday's 1.
             _app.SetTodayForTests(20261226);
             yield return null;
-            StringAssert.Contains("3 TRIES LEFT", _app.Menu.DailyInfoText);
+            StringAssert.Contains("3 TRIES", _app.Menu.DailyInfoText);
             StringAssert.Contains("STREAK 1", _app.Menu.DailyInfoText);
             _app.PressAt(ButtonCenterToScreen(_app.Menu.DailyButton));
             yield return null;
@@ -2245,8 +2291,9 @@ namespace BoomChain.Tests
             Assert.AreEqual("PUZZLE 1", FindText(_app, "Level").text);
             StringAssert.Contains("3 STARS IN", FindText(_app, "SpecialRule").text);
             StringAssert.Contains("2 STARS IN", FindText(_app, "SpecialRule").text);
-            Assert.AreEqual("RETRY", _app.Hud.RestartButton.Label.text);
             BoomLevel p0 = PuzzleMode.Generate(0);
+            Assert.AreEqual("PUZZLE 1 / 12  \u2022  BEST 0 / 3 STARS", FindText(_app, "Rule1").text, "puzzle info line 1");
+            Assert.AreEqual("TOTAL STARS 0 / 36  \u2022  PAR " + p0.PlannedTaps + " TAPS", FindText(_app, "Rule2").text, "puzzle info line 2");
             Assert.AreEqual(p0.CellCount, _app.Level.CellCount);
             Assert.AreEqual(p0.TapBudget, _app.Level.TapBudget);
             Assert.AreEqual(p0.PlannedTaps, _app.Level.PlannedTaps);
@@ -2386,6 +2433,247 @@ namespace BoomChain.Tests
             Assert.AreEqual(0, _app.PuzzleTotalStars, "RESET PROGRESS clears puzzle stars");
             Assert.AreEqual("0 / 36 STARS", _app.Menu.PuzzleInfoText);
             Assert.AreEqual("CHAIN RANK  •  ROOKIE", _app.Menu.RankTitleText);
+        }
+
+        // ------------------------------------------------------------------ alpha 0.11: Weekly Gauntlet + best-run pace
+
+        [UnityTest]
+        public IEnumerator Weekly_Gauntlet_FiveBoards_ThreeTries_Share_And_WeekRollover()
+        {
+            yield return EnsureApp();
+            SetHudButtons(_app, true);
+            _app.ResetBestForTests();
+            _app.SetTodayForTests(20261225); // Friday of the week starting Monday 2026-12-21
+            _app.Telemetry.ClearMemory();
+            _app.ShowMainMenu();
+            yield return null;
+
+            int weekKey = WeeklyChallenge.WeekKey(new System.DateTime(2026, 12, 25));
+            Assert.AreEqual(20261221, weekKey);
+            ulong seed = WeeklyChallenge.SeedFor(weekKey);
+
+            // Main menu WEEKLY card.
+            Assert.AreEqual("WEEKLY", _app.Menu.WeeklyButton.Label.text);
+            Assert.AreEqual("3 TRIES LEFT", _app.Menu.WeeklyInfoText1);
+            Assert.AreEqual("NO SCORE YET", _app.Menu.WeeklyInfoText2);
+            Assert.IsTrue(_app.Menu.WeeklyButton.Rect.gameObject.activeInHierarchy);
+
+            // Tap WEEKLY: week-seeded run, no tutorial, no Daily, 5-board HUD label.
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.WeeklyButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsTrue(_app.WeeklyMode);
+            Assert.IsFalse(_app.DailyMode);
+            Assert.IsFalse(_app.PuzzleModeOn);
+            Assert.IsFalse(_app.TutorialActive, "Weekly never runs the guided tutorial");
+            Assert.AreEqual(seed, _app.RunSeed, "Weekly uses the week seed");
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual("WEEKLY 1 / 5", FindText(_app, "Level").text);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"weekly_open\"") && e.Contains("\"week\":20261221")), "weekly_open logged");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"run_start\"") && e.Contains("\"weekly\":true") && e.Contains("\"week\":20261221")), "weekly run_start logged");
+            StringAssert.StartsWith("NEXT RANK", FindText(_app, "Rule1").text);
+            StringAssert.Contains("BEST RUN PACE", FindText(_app, "Rule2").text);
+            StringAssert.Contains("SET IT WITH YOUR FIRST CLEAR", FindText(_app, "Rule2").text);
+
+            // Pause wording: Weekly n / 5, leaving ends this try.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            Assert.AreEqual("Weekly 1 / 5   •   Score 0", FindText(_app, "PanelLine1").text);
+            StringAssert.Contains("Weekly Gauntlet", FindText(_app, "PanelScore").text);
+            StringAssert.Contains("leaving ends this try", FindText(_app, "PanelScore").text);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton)); // RESUME
+            yield return null;
+            Assert.IsFalse(_app.OverlayVisible);
+
+            // Clear boards 1-4 with hints -> the run moves on to WEEKLY 2 / 5 ... 5 / 5.
+            SetHudButtons(_app, false);
+            for (int round = 1; round <= 4; round++)
+            {
+                yield return FollowHintsUntilSolved(_app);
+                yield return WaitForRound(_app, round + 1);
+                Assert.AreEqual("WEEKLY " + (round + 1) + " / 5", FindText(_app, "Level").text);
+                Assert.AreEqual(round, _app.BoardsCleared);
+            }
+            // Clear board 5 -> gauntlet complete, game-over panel instead of a 6th board.
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitOverlay(_app, 8f);
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, _app.OverlayKind);
+            Assert.IsTrue(_app.WeeklyCompleted);
+            Assert.AreEqual("GAUNTLET CLEARED", FindText(_app, "PanelTitle").text);
+            int gauntletScore = _app.Score;
+            Assert.Greater(gauntletScore, 0);
+            Assert.AreEqual(5, _app.BoardsCleared);
+            Assert.AreEqual(1, _app.WeeklyUsed);
+            Assert.AreEqual(2, _app.WeeklyAttemptsLeft);
+            Assert.AreEqual(gauntletScore, _app.WeeklyBest, "the weekly best follows the finished gauntlet");
+            Assert.AreEqual(gauntletScore, _app.Best, "the gauntlet score counts toward the lifetime best / rank");
+            Assert.AreEqual(5, _app.BestLevel);
+            Assert.AreEqual(5, _app.BestPace.Length, "best-run pace stores one split per cleared board");
+            Assert.AreEqual(gauntletScore, _app.BestPace[4]);
+            Assert.AreEqual("NEXT TRY  •  2 LEFT", _app.Hud.OverlayButton.Label.text);
+            Assert.IsTrue(_app.Hud.OverlayShareButton.Rect.gameObject.activeInHierarchy);
+            Assert.AreEqual(ChainRank.Line(gauntletScore), FindText(_app, "PanelRank").text);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"weekly_end\"") && e.Contains("\"completed\":true") && e.Contains("\"used\":1")), "weekly_end completed logged");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"run_end\"") && e.Contains("\"weekly\":true") && e.Contains("\"cause\":\"gauntlet_cleared\"")), "run_end gauntlet_cleared logged");
+
+            // SHARE: weekly text with week label, 5/5 boards and tries used.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayShareButton));
+            yield return null;
+            Assert.IsNotNull(_app.LastShareText);
+            StringAssert.Contains("Chainoku Weekly Gauntlet", _app.LastShareText);
+            StringAssert.Contains("Week of Dec 21", _app.LastShareText);
+            StringAssert.Contains("5/5 boards cleared", _app.LastShareText);
+            StringAssert.Contains("Tries used: 1/3", _app.LastShareText);
+            StringAssert.Contains("Can you beat this week's Gauntlet? #Chainoku", _app.LastShareText);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"share\"") && e.Contains("\"weekly\":true") && e.Contains("\"week\":20261221")), "weekly share logged");
+
+            // NEXT TRY -> attempt 2 starts fresh from board 1 in the same week.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.WeeklyMode);
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(0, _app.Session.TapsUsed);
+            Assert.AreEqual(seed, _app.RunSeed);
+            Assert.AreEqual(1, _app.WeeklyUsed, "attempt 2 only counts once it ends");
+            Assert.IsFalse(_app.OverlayVisible);
+
+            // Attempt 2 fails on board 1 -> WEEKLY DONE, no rescue overlay, one try left.
+            List<int> waste = WasteSequence(_app.Level, _app.Level.TapBudget);
+            Assert.AreEqual(_app.Level.TapBudget, waste.Count);
+            foreach (int c in waste) yield return PressCell(_app, c);
+            yield return WaitOverlay(_app, 6f);
+            Assert.AreEqual(BoomHud.OverlayKind.GameOver, _app.OverlayKind, "Weekly out-of-taps goes straight to game over (no rescue)");
+            Assert.AreEqual("WEEKLY DONE", FindText(_app, "PanelTitle").text);
+            Assert.AreEqual(2, _app.WeeklyUsed);
+            Assert.AreEqual(1, _app.WeeklyAttemptsLeft);
+            Assert.AreEqual(gauntletScore, _app.WeeklyBest, "a failed try never lowers the weekly best");
+            Assert.AreEqual("NEXT TRY  •  1 LEFT", _app.Hud.OverlayButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayShareButton));
+            yield return null;
+            StringAssert.Contains("0/5 boards cleared", _app.LastShareText);
+            StringAssert.Contains("Tries used: 2/3", _app.LastShareText);
+
+            // Attempt 3 fails too -> no tries left, primary becomes PLAY ENDLESS.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlayButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.WeeklyMode);
+            Assert.AreEqual(2, _app.WeeklyUsed);
+            waste = WasteSequence(_app.Level, _app.Level.TapBudget);
+            foreach (int c in waste) yield return PressCell(_app, c);
+            yield return WaitOverlay(_app, 6f);
+            Assert.AreEqual("WEEKLY DONE", FindText(_app, "PanelTitle").text);
+            Assert.AreEqual(3, _app.WeeklyUsed);
+            Assert.AreEqual(0, _app.WeeklyAttemptsLeft);
+            Assert.AreEqual(gauntletScore, _app.WeeklyBest);
+            Assert.AreEqual("PLAY ENDLESS", _app.Hud.OverlayButton.Label.text);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"weekly_end\"") && e.Contains("\"used\":3") && e.Contains("\"completed\":false")), "failed weekly_end logged");
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton)); // MAIN MENU
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+
+            // Done card shows the countdown + best; the card refuses to start another run this week.
+            StringAssert.Contains("DONE", _app.Menu.WeeklyInfoText1);
+            StringAssert.Contains("NEXT", _app.Menu.WeeklyInfoText1);
+            StringAssert.Contains("BEST", _app.Menu.WeeklyInfoText2);
+            StringAssert.Contains(_app.WeeklyBest.ToString("N0"), _app.Menu.WeeklyInfoText2);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.WeeklyButton));
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen, "no weekly tries left -> the card does not start a run");
+
+            // Another day in the SAME week keeps tries used, best and tries the card as done.
+            _app.SetTodayForTests(20261226);
+            yield return null;
+            Assert.AreEqual(3, _app.WeeklyUsed);
+            Assert.AreEqual(gauntletScore, _app.WeeklyBest);
+            StringAssert.Contains("DONE", _app.Menu.WeeklyInfoText1);
+
+            // Next week (Monday 2026-12-28): tries and best reset, a new seed starts the new gauntlet.
+            _app.SetTodayForTests(20270101);
+            yield return null;
+            Assert.AreEqual(WeeklyChallenge.WeekKey(new System.DateTime(2027, 1, 1)), _app.WeeklyWeekKey);
+            Assert.AreEqual(0, _app.WeeklyUsed);
+            Assert.AreEqual(0, _app.WeeklyBest);
+            Assert.AreEqual(3, _app.WeeklyAttemptsLeft);
+            Assert.AreEqual("3 TRIES LEFT", _app.Menu.WeeklyInfoText1);
+            Assert.AreEqual("NO SCORE YET", _app.Menu.WeeklyInfoText2);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.WeeklyButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.WeeklyMode);
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual("WEEKLY 1 / 5", FindText(_app, "Level").text);
+            Assert.AreEqual(WeeklyChallenge.SeedFor(WeeklyChallenge.WeekKey(new System.DateTime(2027, 1, 1))), _app.RunSeed, "a new week has a new seed");
+            Assert.AreNotEqual(seed, _app.RunSeed);
+        }
+
+        [UnityTest]
+        public IEnumerator BestRunPace_StoresSplits_AndDrivesHudInfoStrip()
+        {
+            yield return EnsureApp();
+            _app.ResetBestForTests();
+            _app.Telemetry.ClearMemory();
+            _app.NewRun(Seed, 1);
+            yield return null;
+            yield return null;
+            Assert.IsFalse(_app.TutorialActive);
+            Assert.IsFalse(_app.FirstRunTutorialFlow, "a returning run uses the live info card, not the tutorial rules");
+            Text line1 = FindText(_app, "Rule1");
+            Text line2 = FindText(_app, "Rule2");
+            Assert.AreEqual("NEXT RANK  •  SPARK AT 400  (400 TO GO)", line1.text);
+            Assert.AreEqual("BEST RUN PACE  •  SET IT WITH YOUR FIRST CLEAR", line2.text);
+            Assert.AreEqual(0, _app.BestPace.Length);
+
+            // First cleared board sets the pace split (banked score) and the best.
+            SetHudButtons(_app, false);
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitForRound(_app, 2);
+            int banked = _app.CommittedScore;
+            Assert.Greater(banked, 0);
+            Assert.AreEqual(banked, _app.Best);
+            CollectionAssert.AreEqual(new[] { banked }, _app.BestPace, "the first clear saves the first pace split");
+            CollectionAssert.AreEqual(new[] { banked }, _app.CurrentRunPace);
+            StringAssert.Contains("NEXT RANK", line1.text);
+            StringAssert.Contains("CHAINER AT 1,200", line1.text);
+            StringAssert.Contains(ChainRank.PointsToNext(_app.Best).ToString("N0") + " TO GO", line1.text);
+            Assert.AreEqual("VS BEST RUN  •  DEAD EVEN", line2.text, "the current best run matches its own pace");
+            Assert.AreNotEqual(BoomPalette.Gold, line2.color);
+
+            // A new run starts 0 boards in: it shows the best to beat, then compares after each clear.
+            _app.NewRun(Seed, 1);
+            yield return null;
+            yield return null;
+            Assert.AreEqual(0, _app.CurrentRunPace.Length, "a new run starts with an empty pace list");
+            Assert.AreEqual("VS BEST RUN  •  " + _app.Best.ToString("N0") + " TO BEAT", line2.text);
+
+            // Keep the stored best high so the next clear is NOT a new best: the pace stays untouched.
+            _app.SetBestForTests(5000);
+            _app.SetBestPaceForTests(700, 1500, 2500);
+            Assert.AreEqual("VS BEST RUN  •  5,000 TO BEAT", line2.text, "no board cleared yet in this run");
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitForRound(_app, 2);
+            Assert.AreEqual(banked, _app.CommittedScore, "hint play on the same seed scores the same");
+            Assert.AreEqual(5000, _app.Best);
+            CollectionAssert.AreEqual(new[] { 700, 1500, 2500 }, _app.BestPace, "a non-best run never overwrites the stored pace");
+            CollectionAssert.AreEqual(new[] { banked }, _app.CurrentRunPace);
+            Assert.AreEqual("VS BEST RUN  •  +" + (banked - 700).ToString("N0") + " AHEAD", line2.text);
+            Assert.AreEqual(BoomPalette.Gold, line2.color, "an ahead pace line is highlighted gold");
+
+            // Behind / dead even wording and colour.
+            _app.SetBestPaceForTests(900, 2000, 3000);
+            Assert.AreEqual("VS BEST RUN  •  \u2212" + (900 - banked).ToString("N0") + " BEHIND", line2.text);
+            Assert.AreNotEqual(BoomPalette.Gold, line2.color);
+            _app.SetBestPaceForTests(banked, 2000, 3000);
+            Assert.AreEqual("VS BEST RUN  •  DEAD EVEN", line2.text);
+
+            // Reset clears the stored pace as well.
+            _app.ResetBestForTests();
+            Assert.AreEqual(0, _app.BestPace.Length, "RESET PROGRESS / test reset clears the pace splits");
+            Assert.AreEqual(0, _app.CurrentRunPace.Length);
         }
 
         /// <summary>Collects the three puzzle result star images from the HUD (null when missing).</summary>

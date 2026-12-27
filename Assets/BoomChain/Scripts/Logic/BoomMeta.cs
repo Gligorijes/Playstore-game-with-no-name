@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 
@@ -31,7 +32,7 @@ namespace BoomChain.Logic
             return DateKey(day.AddDays(1));
         }
 
-        private static DateTime FromKey(int dateKey)
+        public static DateTime FromKey(int dateKey)
         {
             int year = dateKey / 10000;
             int month = (dateKey / 100) % 100;
@@ -179,6 +180,155 @@ namespace BoomChain.Logic
         public static bool IsUnlocked(int index, ulong unlockedMask)
         {
             return index >= 0 && index < Count && (unlockedMask & (1UL << index)) != 0;
+        }
+    }
+
+    /// <summary>
+    /// Weekly Gauntlet: 5 date-week-seeded boards shared by every install, 3 tries per week, no
+    /// rescues. The week key is the Monday date (yyyyMMdd) of the local week, so the rollover is
+    /// Monday 00:00 local time and the Wednesday/any-day key is always the same Monday.
+    /// </summary>
+    public static class WeeklyChallenge
+    {
+        public const int Boards = 5;
+        public const int MaxAttempts = 3;
+
+        /// <summary>Monday date key (yyyyMMdd) of the local week containing `localDate`.</summary>
+        public static int WeekKey(DateTime localDate)
+        {
+            DateTime d = localDate.Date;
+            int offsetFromMonday = ((int)d.DayOfWeek + 6) % 7; // Monday 0 ... Sunday 6
+            return DailyChallenge.DateKey(d.AddDays(-offsetFromMonday));
+        }
+
+        public static int NextWeekKey(int weekKey)
+        {
+            return DailyChallenge.DateKey(DailyChallenge.FromKey(weekKey).AddDays(7));
+        }
+
+        public static int PrevWeekKey(int weekKey)
+        {
+            return DailyChallenge.DateKey(DailyChallenge.FromKey(weekKey).AddDays(-7));
+        }
+
+        /// <summary>Deterministic run seed for the week (FNV-1a 64 + SplitMix finalizer).</summary>
+        public static ulong SeedFor(int weekKey)
+        {
+            ulong h = 14695981039346656037UL;
+            string tag = "chainoku-weekly-" + weekKey.ToString(CultureInfo.InvariantCulture);
+            for (int i = 0; i < tag.Length; i++)
+            {
+                h ^= tag[i];
+                h *= 1099511628211UL;
+            }
+            unchecked
+            {
+                h ^= h >> 30;
+                h *= 0xBF58476D1CE4E5B9UL;
+                h ^= h >> 27;
+                h *= 0x94D049BB133111EBUL;
+                h ^= h >> 31;
+            }
+            return h;
+        }
+
+        public static string WeekLabel(int weekKey)
+        {
+            return "Week of " + DailyChallenge.ShortDate(weekKey);
+        }
+
+        /// <summary>Time left until next Monday 00:00 local time (never negative).</summary>
+        public static TimeSpan TimeUntilNextWeek(DateTime now)
+        {
+            DateTime weekStart = DailyChallenge.FromKey(WeekKey(now));
+            DateTime next = weekStart.AddDays(7);
+            TimeSpan left = next - now;
+            return left < TimeSpan.Zero ? TimeSpan.Zero : left;
+        }
+
+        /// <summary>Wordle-style gauntlet result for the share sheet (score, boards cleared, tries used).</summary>
+        public static string ShareText(int weekKey, int score, int boardsCleared, int bestChain, int attemptsUsed, int attemptsMax = MaxAttempts)
+        {
+            int max = Math.Max(1, attemptsMax);
+            int cleared = Math.Max(0, Math.Min(Boards, boardsCleared));
+            StringBuilder sb = new StringBuilder();
+            sb.Append("Chainoku Weekly Gauntlet \u2022 ").Append(WeekLabel(weekKey)).Append('\n');
+            sb.Append("Score ").Append(Math.Max(0, score).ToString("N0", CultureInfo.InvariantCulture));
+            sb.Append(" \u2022 ").Append(cleared).Append('/').Append(Boards).Append(cleared == 1 ? " board cleared" : " boards cleared");
+            if (bestChain > 0) sb.Append(" \u2022 Best chain \u00D7").Append(bestChain);
+            sb.Append('\n');
+            sb.Append("Tries used: ").Append(Math.Min(Math.Max(attemptsUsed, 1), max)).Append('/').Append(max).Append('\n');
+            sb.Append("Can you beat this week's Gauntlet? #Chainoku");
+            return sb.ToString();
+        }
+    }
+
+    /// <summary>
+    /// Personal best-run pace: the cumulative banked score after each cleared board of the best
+    /// scoring run (stored as a comma separated list). During later runs the HUD compares the
+    /// current banked score with this pace at the same completed-board count — an offline ghost
+    /// that gives every run a concrete rival even before any online features.
+    /// </summary>
+    public static class BestRunPace
+    {
+        public const int MaxSplits = 400;
+
+        public static string Encode(IList<int> splits)
+        {
+            if (splits == null || splits.Count == 0) return string.Empty;
+            StringBuilder sb = new StringBuilder();
+            int n = Math.Min(splits.Count, MaxSplits);
+            for (int i = 0; i < n; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(Math.Max(0, splits[i]).ToString(CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        public static int[] Decode(string encoded)
+        {
+            if (string.IsNullOrEmpty(encoded)) return new int[0];
+            string[] parts = encoded.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+            int[] buffer = new int[Math.Min(parts.Length, MaxSplits)];
+            int count = 0;
+            for (int i = 0; i < parts.Length && count < MaxSplits; i++)
+            {
+                int parsed;
+                if (!int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed)) continue;
+                buffer[count++] = Math.Max(0, parsed);
+            }
+            if (count == buffer.Length) return buffer;
+            int[] trimmed = new int[count];
+            Array.Copy(buffer, trimmed, count);
+            return trimmed;
+        }
+
+        /// <summary>
+        /// HUD line for the best-run pace. While the best run is still in progress the comparison
+        /// index clamps to its last split; once the current run passes the old total, the app
+        /// promotes the current run to the new best pace (so it becomes DEAD EVEN, then AHEAD).
+        /// </summary>
+        public static string Describe(int[] pace, int completedBoards, int bankedScore, int bestToBeat, out bool ahead)
+        {
+            ahead = false;
+            bool hasPace = pace != null && pace.Length > 0;
+            if (!hasPace)
+            {
+                if (bestToBeat > 0) return "VS BEST RUN  \u2022  " + bestToBeat.ToString("N0", CultureInfo.InvariantCulture) + " TO BEAT";
+                return "BEST RUN PACE  \u2022  SET IT WITH YOUR FIRST CLEAR";
+            }
+            if (completedBoards <= 0)
+                return "VS BEST RUN  \u2022  " + Math.Max(0, bestToBeat).ToString("N0", CultureInfo.InvariantCulture) + " TO BEAT";
+            int idx = Math.Min(completedBoards, pace.Length) - 1;
+            int delta = bankedScore - pace[idx];
+            if (delta > 0)
+            {
+                ahead = true;
+                return "VS BEST RUN  \u2022  +" + delta.ToString("N0", CultureInfo.InvariantCulture) + " AHEAD";
+            }
+            if (delta < 0) return "VS BEST RUN  \u2022  \u2212" + (-delta).ToString("N0", CultureInfo.InvariantCulture) + " BEHIND";
+            return "VS BEST RUN  \u2022  DEAD EVEN";
         }
     }
 
