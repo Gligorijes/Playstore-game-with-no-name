@@ -526,27 +526,27 @@ namespace BoomChain.View
         {
             Color ringColor = Color.Lerp(color, Color.white, 0.40f);
             float fx = Fx;
-            float baseSize = 250f * fx;
+            float baseSize = 200f * fx; // compact rings: keep the chain readable behind them
             RectTransform root = UiKit.Rect("Shockwave", _fx);
             root.PlaceInCenter(position, new Vector2(baseSize, baseSize));
             Image halo = null;
             if (!BoomSettings.ReduceEffects)
             {
-                halo = UiKit.NewImage(root, "ShockwaveHalo", ProcSprites.RingGlow, BoomPalette.WithAlpha(color, 0.58f));
-                halo.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(baseSize * 1.10f, baseSize * 1.10f));
+                halo = UiKit.NewImage(root, "ShockwaveHalo", ProcSprites.RingGlow, BoomPalette.WithAlpha(color, 0.34f));
+                halo.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(baseSize * 1.05f, baseSize * 1.05f));
             }
-            Image ring = UiKit.NewImage(root, "ShockwaveRing", ProcSprites.RingOutline, BoomPalette.WithAlpha(ringColor, 0.95f));
+            Image ring = UiKit.NewImage(root, "ShockwaveRing", ProcSprites.RingOutline, BoomPalette.WithAlpha(ringColor, 0.90f));
             ring.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(baseSize, baseSize));
-            float maxScale = 2.15f + 0.15f * Mathf.Min(wave, 4) + boost;
+            float maxScale = 1.55f + 0.10f * Mathf.Min(wave, 4) + boost * 0.6f;
 
-            yield return UiKit.Tween(0.38f, k =>
+            yield return UiKit.Tween(0.36f, k =>
             {
                 if (root == null) return;
                 float s = Mathf.Lerp(0.55f, maxScale, UiKit.EaseOutCubic(k));
                 root.localScale = new Vector3(s, s, 1f);
                 float fade = 1f - k;
-                if (halo != null) halo.color = BoomPalette.WithAlpha(color, 0.58f * fade * fade);
-                if (ring != null) ring.color = BoomPalette.WithAlpha(ringColor, 0.95f * fade);
+                if (halo != null) halo.color = BoomPalette.WithAlpha(color, 0.34f * fade * fade);
+                if (ring != null) ring.color = BoomPalette.WithAlpha(ringColor, 0.90f * fade);
             }, UiKit.Linear);
             if (root != null) Destroy(root.gameObject);
         }
@@ -560,11 +560,11 @@ namespace BoomChain.View
             {
                 Color col = r == 0 ? Color.Lerp(BoomPalette.NeonCyan, Color.white, 0.20f) : Color.Lerp(BoomPalette.NeonPink, Color.white, 0.15f);
                 RectTransform root = UiKit.Rect("MegaRing", _fx);
-                root.PlaceInCenter(Vector2.zero, new Vector2(620f * fx, 620f * fx));
-                Image halo = UiKit.NewImage(root, "MegaRingHalo", ProcSprites.RingGlow, BoomPalette.WithAlpha(col, 0.72f));
-                halo.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(620f * fx, 620f * fx));
-                Image line = UiKit.NewImage(root, "MegaRingLine", ProcSprites.RingOutline, BoomPalette.WithAlpha(Color.Lerp(col, Color.white, 0.40f), 0.85f));
-                line.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(620f * fx, 620f * fx));
+                root.PlaceInCenter(Vector2.zero, new Vector2(520f * fx, 520f * fx));
+                Image halo = UiKit.NewImage(root, "MegaRingHalo", ProcSprites.RingGlow, BoomPalette.WithAlpha(col, 0.46f));
+                halo.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(520f * fx, 520f * fx));
+                Image line = UiKit.NewImage(root, "MegaRingLine", ProcSprites.RingOutline, BoomPalette.WithAlpha(Color.Lerp(col, Color.white, 0.40f), 0.72f));
+                line.rectTransform.PlaceInCenter(Vector2.zero, new Vector2(520f * fx, 520f * fx));
                 StartCoroutine(MegaRingAnim(root, halo, line, col, r * 0.085f));
             }
             yield break;
@@ -575,14 +575,14 @@ namespace BoomChain.View
             if (delay > 0f) yield return UiKit.WaitSeconds(delay);
             if (root == null) yield break;
             root.localScale = Vector3.one * 0.35f;
-            yield return UiKit.Tween(0.58f, k =>
+            yield return UiKit.Tween(0.56f, k =>
             {
                 if (root == null) return;
-                float s = Mathf.LerpUnclamped(0.35f, 3.30f, UiKit.EaseOutCubic(k));
+                float s = Mathf.LerpUnclamped(0.35f, 2.35f, UiKit.EaseOutCubic(k));
                 root.localScale = new Vector3(s, s, 1f);
                 float fade = 1f - k;
-                if (halo != null) halo.color = BoomPalette.WithAlpha(col, 0.68f * fade * fade);
-                if (line != null) line.color = BoomPalette.WithAlpha(Color.Lerp(col, Color.white, 0.40f), 0.85f * fade);
+                if (halo != null) halo.color = BoomPalette.WithAlpha(col, 0.44f * fade * fade);
+                if (line != null) line.color = BoomPalette.WithAlpha(Color.Lerp(col, Color.white, 0.40f), 0.72f * fade);
             }, UiKit.Linear);
             if (root != null) Destroy(root.gameObject);
         }

@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text;
 using BoomChain.Logic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -51,7 +52,8 @@ namespace BoomChain.View
         public const int MaxStandardRescues = 2; // per run, each costs one rewarded ad
         public const int MaxRescuesPerRun = 3;   // 2 standard + 1 bonus rescue
         public const float MaxZoom = 2.4f;
-        public const string Version = "0.11.0-alpha";
+        public const int MaxFreeHints = 3; // free hints per run; more via simulated rewarded ad (not in Daily/Weekly)
+        public const string Version = "0.12.0-alpha";
         private const float DragThresholdPx = 14f;
         private const string RulesLine1 = "Tap a gem to hit it. At 0 it bursts and hits every neighbour by 1.";
         private const string RulesLine2 = "Clear each board before its taps run out  \u2022  clean clears build your streak";
@@ -84,6 +86,7 @@ namespace BoomChain.View
         private const string PrefWeeklyUsed = "Chainoku.Weekly.Used";
         private const string PrefWeeklyBest = "Chainoku.Weekly.Best";
         private const string PrefBestPace = "Chainoku.BestPace";
+        private const string PrefSavedRun = "Chainoku.SavedRun";
         private const string PrefTipBomb = "Chainoku.Tip.Bomb";
         private const string PrefTipStone = "Chainoku.Tip.Stone";
         private const string PrefTipStreak = "Chainoku.Tip.Streak";
@@ -95,7 +98,7 @@ namespace BoomChain.View
             PrefBoards, PrefBestChain, PrefBestStreak, PrefCleanBoards, PrefBestLevelNoRescue, PrefDailyFinished,
             PrefDailyBestStreak, PrefDailyBestAllTime, PrefDailyDate, PrefDailyUsed, PrefDailyBest, PrefDailyStreak,
             PrefDailyLastCounted, PrefRecent, PrefTipBomb, PrefTipStone, PrefTipStreak, PrefReduceFx, PrefPuzzleStars,
-            PrefWeeklyKey, PrefWeeklyUsed, PrefWeeklyBest, PrefBestPace
+            PrefWeeklyKey, PrefWeeklyUsed, PrefWeeklyBest, PrefBestPace, PrefSavedRun
         };
 
         private static bool SaveEnabled { get { return !Application.isBatchMode; } }
@@ -204,6 +207,11 @@ namespace BoomChain.View
         // run state
         private AppScreen _screen = AppScreen.Menu;
         private ulong _runSeed;
+        private int _hintsLeft;        // free hints remaining in this run (Daily/Weekly disable hints)
+        private bool _hintAdPending;   // the running simulated ad rewards a hint (not a rescue)
+        private string _savedRunBlob = string.Empty; // resumable run (endless / Daily / Weekly)
+        private bool _hasSavedRun;
+        private string _savedRunSummary = string.Empty;
         private int _round = 1;
         private bool _dailyMode;   // current run is a Daily Challenge attempt
         private int _dailyStartBest;
@@ -333,6 +341,10 @@ namespace BoomChain.View
         // alpha 0.7 seams: daily, meta progression, share, replay, music; alpha 0.10: ranks + puzzles
         public bool DailyMode { get { return _dailyMode; } }
         public bool PuzzleModeOn { get { return _puzzleMode; } }
+        public int HintsLeft { get { return _hintsLeft; } }
+        public bool HintsAllowed { get { return !_dailyMode && !_weeklyMode; } }
+        public bool SavedRunAvailable { get { return _hasSavedRun; } }
+        public string SavedRunSummary { get { return _savedRunSummary; } }
         public int PuzzleIndex { get { return _puzzleIndex; } }
         public int PuzzleTotalStars { get { return PuzzleMode.TotalStars(_puzzleStars); } }
         public int PuzzleStarsFor(int index) { return index >= 0 && index < PuzzleMode.Count ? _puzzleStars[index] : 0; }
@@ -413,9 +425,16 @@ namespace BoomChain.View
                 ulong seed = hasSeed ? seedOverride : MakeRandomSeed();
                 NewRun(seed, roundOverride > 0 ? roundOverride : 1, false, false);
             }
+            else if (!_tutorialDone)
+            {
+                // First launch of a fresh profile: straight into the guided tutorial (no menu detour).
+                _telemetry.Event("first_launch");
+                StartRunFromUi();
+            }
             else
             {
-                ShowMainMenu();
+                // Regular launch: show the menu WITHOUT discarding a saved run (CONTINUE is offered).
+                ShowMenuInternal(false, false);
             }
         }
 
@@ -445,7 +464,13 @@ namespace BoomChain.View
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1080f, 1920f);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0f;
+            // Reference canvas is 1080x1920 (9:16). In portrait, wider devices (tablets) match height
+            // (extra width, never shorter than 1920) so top/bottom anchored HUD/menu cards are never
+            // clipped; taller phones match width (extra height, never narrower than 1080). Landscape
+            // (desktop test runner) keeps the old width match.
+            float screenAspect = Screen.height > 0 ? (float)Screen.width / Screen.height : 1080f / 1920f;
+            bool portrait = Screen.height >= Screen.width;
+            scaler.matchWidthOrHeight = portrait && screenAspect >= 1080f / 1920f ? 1f : 0f;
             scaler.referencePixelsPerUnit = 100f;
 
             _canvasRect = (RectTransform)canvasGo.transform;
@@ -637,11 +662,17 @@ namespace BoomChain.View
 
         // ------------------------------------------------------------------ screens: menu / run
 
-        /// <summary>Leaves the run (if any) and shows the main menu.</summary>
+        /// <summary>Leaves the run (if any), discards the resumable run and shows the main menu.</summary>
         public void ShowMainMenu()
         {
+            ShowMenuInternal(true, true);
+        }
+
+        /// <summary>Shared menu reset. `clearSaved` = false keeps a resumable run (used by the restart test seam).</summary>
+        private void ShowMenuInternal(bool clearSaved, bool logRun)
+        {
             Screen.sleepTimeout = SleepTimeout.SystemSetting;
-            LogRunEndIfNeeded("quit");
+            if (logRun) LogRunEndIfNeeded("quit");
             StopAllCoroutines();
             HideTip();
             _hud.CancelAd();
@@ -653,6 +684,7 @@ namespace BoomChain.View
             _pendingAchToasts.Clear();
             _zoomCo = null;
             _adPending = false;
+            _hintAdPending = false;
             _nextRoundPending = false;
             _busy = false;
             _paused = false;
@@ -696,11 +728,13 @@ namespace BoomChain.View
             _puzzleIndex = -1;
             _puzzleSolvedRef = false;
             _puzzleEndLogged = true;
+            _hintsLeft = MaxFreeHints;
             DestroyBoard();
             ResetView();
             _screen = AppScreen.Menu;
             _hud.gameObject.SetActive(false);
             if (_boardMatRoot != null) _boardMatRoot.gameObject.SetActive(false);
+            if (clearSaved) ClearSavedRun();
             EnsureDailyRollover();
             EnsureWeeklyRollover();
             RefreshMenuData();
@@ -721,6 +755,9 @@ namespace BoomChain.View
             LogRunEndIfNeeded("new_run");
             EnsureDailyRollover();
             if (DailyAttemptsLeft <= 0) return;
+            // Tries are spent up front: killing the app can no longer refund a Daily attempt.
+            _dailyUsed = Mathf.Min(DailyChallenge.MaxAttempts, _dailyUsed + 1);
+            SaveProfile();
             NewRun(DailyChallenge.SeedFor(_dailyDateKey), 1, false, true);
         }
 
@@ -730,6 +767,9 @@ namespace BoomChain.View
             LogRunEndIfNeeded("new_run");
             EnsureWeeklyRollover();
             if (WeeklyAttemptsLeft <= 0) return;
+            // Tries are spent up front: closing the app mid-gauntlet never refunds a weekly try.
+            _weeklyUsed = Mathf.Min(WeeklyChallenge.MaxAttempts, _weeklyUsed + 1);
+            SaveProfile();
             NewRun(WeeklyChallenge.SeedFor(_weeklyKey), 1, false, false, -1, true);
         }
 
@@ -755,6 +795,7 @@ namespace BoomChain.View
             _hud.HideReplayEndCard();
             _zoomCo = null;
             _adPending = false;
+            _hintAdPending = false;
             _nextRoundPending = false;
             _paused = false;
             _pinching = false;
@@ -766,6 +807,8 @@ namespace BoomChain.View
             _bestChainRound = 1;
             _bestChainPriorTaps.Clear();
             _boardTaps.Clear();
+            _hintsLeft = MaxFreeHints;
+            ClearSavedRun();
             _screen = AppScreen.Game;
             if (_menu != null) _menu.Hide();
             if (_hud != null && !_hud.gameObject.activeSelf) _hud.gameObject.SetActive(true);
@@ -925,9 +968,17 @@ namespace BoomChain.View
                 }
             }
             RefreshHudInfo();
+            UpdateHintHud();
             MaybeShowStreakTip();
             CheckAchievements();
             FlushAchievementToasts();
+            SaveRunState();
+        }
+
+        /// <summary>Updates the bottom-left HINT button for the current mode and free-hint budget.</summary>
+        private void UpdateHintHud()
+        {
+            if (_hud != null) _hud.SetHintState(HintsAllowed, _hintsLeft);
         }
 
         /// <summary>Fills the top HUD card: rules during the tutorial run, live rank/pace/puzzle info afterwards.</summary>
@@ -1247,6 +1298,8 @@ namespace BoomChain.View
             _menu.SetPuzzlesInfo(PuzzleTotalStars + " / " + PuzzleMode.MaxStars + " STARS", BuildPuzzleInfo());
             _menu.SetPuzzles(_puzzleStars, PuzzleTotalStars);
             _menu.SetProfile(BuildProfileStats(), _recentScores.ToArray(), _achMask, _theme, UnlockedThemes, BuildThemeNote(), ChainRank.Line(_best));
+            UpdateSavedRunHeader();
+            _menu.SetResume(_hasSavedRun, _savedRunSummary);
         }
 
         private void UpdateMenuDailyCountdown()
@@ -1261,6 +1314,297 @@ namespace BoomChain.View
             _menu.SetDaily(daily[0], daily[1]);
             string[] weekly = BuildWeeklyInfo();
             _menu.SetWeekly(weekly[0], weekly[1]);
+        }
+
+        // ------------------------------------------------------------------ saved run (continue after an app kill)
+
+        private struct SavedRunState
+        {
+            public char Mode;
+            public ulong Seed;
+            public int Round, DateKey, WeekKey, Score, Streak, RescuesUsed;
+            public bool BonusRescueUsed, RescueUsedOnBoard;
+            public int BoardsCleared, BestChain, RunTaps, RunStartBest, DailyStartBest, WeeklyStartBest, HintsLeft;
+            public bool BoardHintUsed;
+            public int[] BoardTaps, RunPace;
+        }
+
+        private static bool TryParseIntInv(string s, out int value)
+        {
+            return int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        }
+
+        private static int[] ParseCsvInts(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return new int[0];
+            string[] parts = s.Split(new[] { ',' }, System.StringSplitOptions.RemoveEmptyEntries);
+            int[] buffer = new int[parts.Length];
+            int count = 0;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                int v;
+                if (TryParseIntInv(parts[i], out v)) buffer[count++] = Mathf.Max(0, v);
+            }
+            int[] result = new int[count];
+            System.Array.Copy(buffer, result, count);
+            return result;
+        }
+
+        /// <summary>Persists only the resumable-run key (called on every settled change, not the whole profile).</summary>
+        private void PersistSavedRun()
+        {
+            if (!SaveEnabled) return;
+            if (string.IsNullOrEmpty(_savedRunBlob)) PlayerPrefs.DeleteKey(PrefSavedRun);
+            else PlayerPrefs.SetString(PrefSavedRun, _savedRunBlob);
+            PlayerPrefs.Save();
+        }
+
+        private void ClearSavedRun()
+        {
+            _savedRunBlob = string.Empty;
+            _hasSavedRun = false;
+            _savedRunSummary = string.Empty;
+            PersistSavedRun();
+        }
+
+        private string EncodeSavedRun()
+        {
+            char mode = _dailyMode ? 'D' : _weeklyMode ? 'W' : 'E';
+            StringBuilder sb = new StringBuilder();
+            sb.Append("v1|").Append(mode).Append('|').Append(_runSeed.ToString(CultureInfo.InvariantCulture)).Append('|').Append(_round)
+              .Append('|').Append(_dailyDateKey).Append('|').Append(_weeklyKey).Append('|').Append(_score).Append('|').Append(_streak)
+              .Append('|').Append(_rescuesUsed).Append('|').Append(_bonusRescueUsed ? 1 : 0).Append('|').Append(_rescueUsedOnBoard ? 1 : 0)
+              .Append('|').Append(_runBoardsCleared).Append('|').Append(_runBestChain).Append('|').Append(_runTaps)
+              .Append('|').Append(_runStartBest).Append('|').Append(_dailyStartBest).Append('|').Append(_weeklyStartBest)
+              .Append('|').Append(_hintsLeft).Append('|').Append(_boardHintUsed ? 1 : 0).Append('|');
+            for (int i = 0; i < _boardTaps.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(_boardTaps[i].ToString(CultureInfo.InvariantCulture));
+            }
+            sb.Append('|');
+            for (int i = 0; i < _runPace.Count; i++)
+            {
+                if (i > 0) sb.Append(',');
+                sb.Append(_runPace[i].ToString(CultureInfo.InvariantCulture));
+            }
+            return sb.ToString();
+        }
+
+        private static bool TryDecodeSavedRun(string blob, out SavedRunState st)
+        {
+            st = default(SavedRunState);
+            if (string.IsNullOrEmpty(blob)) return false;
+            string[] p = blob.Split('|');
+            if (p.Length < 21 || p[0] != "v1" || p[1].Length != 1) return false;
+            char mode = p[1][0];
+            if (mode != 'E' && mode != 'D' && mode != 'W') return false;
+            ulong seed;
+            if (!ulong.TryParse(p[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out seed)) return false;
+            int round, dateKey, weekKey, score, streak, rescues, bonus, rescBoard, boards, bestChain, runTaps, startBest, dsb, wsb, hints, hintBoard;
+            if (!TryParseIntInv(p[3], out round) || round < 1) return false;
+            if (!TryParseIntInv(p[4], out dateKey) || !TryParseIntInv(p[5], out weekKey)) return false;
+            if (!TryParseIntInv(p[6], out score) || !TryParseIntInv(p[7], out streak) || !TryParseIntInv(p[8], out rescues)) return false;
+            if (!TryParseIntInv(p[9], out bonus) || !TryParseIntInv(p[10], out rescBoard)) return false;
+            if (!TryParseIntInv(p[11], out boards) || !TryParseIntInv(p[12], out bestChain) || !TryParseIntInv(p[13], out runTaps)) return false;
+            if (!TryParseIntInv(p[14], out startBest) || !TryParseIntInv(p[15], out dsb) || !TryParseIntInv(p[16], out wsb)) return false;
+            if (!TryParseIntInv(p[17], out hints) || !TryParseIntInv(p[18], out hintBoard)) return false;
+            st.Mode = mode;
+            st.Seed = seed;
+            st.Round = round;
+            st.DateKey = dateKey;
+            st.WeekKey = weekKey;
+            st.Score = Mathf.Max(0, score);
+            st.Streak = Mathf.Max(0, streak);
+            st.RescuesUsed = Mathf.Clamp(rescues, 0, MaxStandardRescues);
+            st.BonusRescueUsed = bonus != 0;
+            st.RescueUsedOnBoard = rescBoard != 0;
+            st.BoardsCleared = Mathf.Max(0, boards);
+            st.BestChain = Mathf.Max(0, bestChain);
+            st.RunTaps = Mathf.Max(0, runTaps);
+            st.RunStartBest = Mathf.Max(0, startBest);
+            st.DailyStartBest = Mathf.Max(0, dsb);
+            st.WeeklyStartBest = Mathf.Max(0, wsb);
+            st.HintsLeft = Mathf.Clamp(hints, 0, MaxFreeHints);
+            st.BoardHintUsed = hintBoard != 0;
+            st.BoardTaps = ParseCsvInts(p[19]);
+            st.RunPace = ParseCsvInts(p[20]);
+            return true;
+        }
+
+        /// <summary>Refreshes the parsed saved-run header/summary; expired Daily/Weekly saves are dropped.</summary>
+        private void UpdateSavedRunHeader()
+        {
+            _hasSavedRun = false;
+            _savedRunSummary = string.Empty;
+            if (string.IsNullOrEmpty(_savedRunBlob)) return;
+            SavedRunState st;
+            if (!TryDecodeSavedRun(_savedRunBlob, out st))
+            {
+                _savedRunBlob = string.Empty;
+                PersistSavedRun();
+                return;
+            }
+            if (st.Mode == 'D' && st.DateKey != _dailyDateKey)
+            {
+                _savedRunBlob = string.Empty;
+                PersistSavedRun();
+                return;
+            }
+            if (st.Mode == 'W' && st.WeekKey != _weeklyKey)
+            {
+                _savedRunBlob = string.Empty;
+                PersistSavedRun();
+                return;
+            }
+            _hasSavedRun = true;
+            string score = st.Score.ToString("N0", CultureInfo.InvariantCulture);
+            if (st.Mode == 'D') _savedRunSummary = "DAILY " + st.Round + "  \u2022  SCORE " + score;
+            else if (st.Mode == 'W') _savedRunSummary = "WEEKLY " + st.Round + "/" + WeeklyChallenge.Boards + "  \u2022  SCORE " + score;
+            else _savedRunSummary = "LEVEL " + st.Round + "  \u2022  SCORE " + score;
+        }
+
+        /// <summary>
+        /// Snapshots the current endless / Daily / Weekly run after every settled change so a
+        /// killed app can offer CONTINUE on the next launch. Puzzles and the first tutorial run
+        /// are never saved.
+        /// </summary>
+        private void SaveRunState()
+        {
+            if (_screen != AppScreen.Game || _session == null || _session.IsOver) return;
+            if (_puzzleMode || _replaying || _runWasTutorial || _runLogged) return;
+            if (_dailyMode && _dailyDateKey != TodayKey) return;
+            if (_weeklyMode && _weeklyKey != WeeklyChallenge.WeekKey(TodayDate)) return;
+            _savedRunBlob = EncodeSavedRun();
+            _hasSavedRun = true;
+            string score = _score.ToString("N0", CultureInfo.InvariantCulture);
+            if (_dailyMode) _savedRunSummary = "DAILY " + _round + "  \u2022  SCORE " + score;
+            else if (_weeklyMode) _savedRunSummary = "WEEKLY " + _round + "/" + WeeklyChallenge.Boards + "  \u2022  SCORE " + score;
+            else _savedRunSummary = "LEVEL " + _round + "  \u2022  SCORE " + score;
+            PersistSavedRun();
+        }
+
+        /// <summary>
+        /// Resumes the saved run (endless, Daily or Weekly): rebuilds the board, replays the taps
+        /// of the current board silently and restores pending score, streak, rescues, hint budget,
+        /// pace splits and stats. Returns false when there is nothing valid to resume.
+        /// </summary>
+        public bool ContinueSavedRun()
+        {
+            if (string.IsNullOrEmpty(_savedRunBlob) && _hasSavedRun) _savedRunBlob = EncodeSavedRun();
+            if (string.IsNullOrEmpty(_savedRunBlob)) return false;
+            SavedRunState st;
+            if (!TryDecodeSavedRun(_savedRunBlob, out st))
+            {
+                ClearSavedRun();
+                RefreshMenuData();
+                return false;
+            }
+            EnsureDailyRollover();
+            EnsureWeeklyRollover();
+            if ((st.Mode == 'D' && st.DateKey != _dailyDateKey) || (st.Mode == 'W' && st.WeekKey != _weeklyKey))
+            {
+                ClearSavedRun();
+                RefreshMenuData();
+                return false;
+            }
+
+            Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            StopAllCoroutines();
+            HideTip();
+            _hud.CancelAd();
+            _hud.ClearCelebration();
+            _hud.ClearToasts();
+            _hud.HideReplayEndCard();
+            _zoomCo = null;
+            _adPending = false;
+            _hintAdPending = false;
+            _nextRoundPending = false;
+            _paused = false;
+            _pinching = false;
+            _autoPausePending = false;
+            _replaying = false;
+            _replayCo = null;
+            _bestChainLevel = null;
+            _bestChainTapCell = -1;
+            _bestChainRound = 1;
+            _bestChainPriorTaps.Clear();
+            _boardTaps.Clear();
+            _screen = AppScreen.Game;
+            if (_menu != null) _menu.Hide();
+            if (_hud != null && !_hud.gameObject.activeSelf) _hud.gameObject.SetActive(true);
+            if (_boardMatRoot != null) _boardMatRoot.gameObject.SetActive(true);
+
+            _runSeed = st.Seed;
+            _puzzleMode = false;
+            _puzzleIndex = -1;
+            _puzzleSolvedRef = false;
+            _puzzleEndLogged = true;
+            _dailyMode = st.Mode == 'D';
+            _weeklyMode = st.Mode == 'W';
+            _weeklyCompleted = false;
+            _dailyStartBest = st.DailyStartBest;
+            _weeklyStartBest = st.WeeklyStartBest;
+            _runStartBest = st.RunStartBest;
+            _score = st.Score;
+            _pending = 0;
+            _streak = st.Streak;
+            _rescuesUsed = st.RescuesUsed;
+            _bonusRescueUsed = st.BonusRescueUsed;
+            _rescueUsedOnBoard = st.RescueUsedOnBoard;
+            _runBoardsCleared = st.BoardsCleared;
+            _runBestChain = st.BestChain;
+            _runTaps = st.RunTaps;
+            _runRescuesOffered = 0;
+            _runLogged = false;
+            _runEndCause = null;
+            _runStartTime = Time.unscaledTime;
+            _runWasTutorial = false;
+            _tutorialPendingBoard = false;
+            _tutorialActive = false;
+            _tutorialStep = -1;
+            _tutorialTarget = -1;
+            _tutorialResolvePending = false;
+            _hintsLeft = st.HintsLeft;
+            _runPace.Clear();
+            for (int i = 0; i < st.RunPace.Length && _runPace.Count < BestRunPace.MaxSplits; i++) _runPace.Add(Mathf.Max(0, st.RunPace[i]));
+
+            LoadRound(st.Round);
+
+            // LoadRound starts a clean board: replay the saved taps of this board silently.
+            _boardHintUsed = st.BoardHintUsed;
+            _rescueUsedOnBoard = st.RescueUsedOnBoard;
+            _boardTaps.Clear();
+            int pending = 0;
+            for (int i = 0; i < st.BoardTaps.Length; i++)
+            {
+                int cell = st.BoardTaps[i];
+                if (_session == null || _session.IsOver) break;
+                TapOutcome o = _session.Tap(cell);
+                if (o == null) continue;
+                _boardTaps.Add(cell);
+                pending += o.PointsGained;
+                if (o.Solved) break;
+            }
+            _pending = pending;
+            if (_board != null) _board.SyncSilent(_session);
+            _hud.SetTaps(_session.TapsUsed, _session.TapBudget);
+            RefreshScoreHud();
+            RefreshHudInfo();
+            UpdateHintHud();
+            ClearHintState();
+            SaveRunState();
+            _telemetry.Event("run_continue", BoomTelemetry.Kv("mode", st.Mode.ToString(), "round", _round, "score", _score, "pending", _pending,
+                "board_taps", _boardTaps.Count, "hints_left", _hintsLeft));
+            return true;
+        }
+
+        /// <summary>Test seam: mimics Android killing the app (drops the live run but keeps the saved-run blob).</summary>
+        public void SimulateAppRestartForTests()
+        {
+            ShowMenuInternal(false, false);
+            UpdateSavedRunHeader();
+            RefreshMenuData();
         }
 
         // ------------------------------------------------------------------ guided tutorial
@@ -1463,6 +1807,11 @@ namespace BoomChain.View
                 else if (_menu.Page == BoomMenu.MenuPage.Settings) OnMenuSettingsClose();
                 else if (_menu.Page == BoomMenu.MenuPage.Profile) OnMenuProfileClose();
                 else if (_menu.Page == BoomMenu.MenuPage.Puzzles) OnPuzzlesClose();
+                else if (_menu.Page == BoomMenu.MenuPage.Main)
+                {
+                    // Android Back on the top-level menu leaves the game (no-op in editor / test batch).
+                    if (!Application.isEditor && !Application.isBatchMode) Application.Quit();
+                }
                 return;
             }
 
@@ -1484,7 +1833,19 @@ namespace BoomChain.View
             switch (_menu.Page)
             {
                 case BoomMenu.MenuPage.Main:
-                    if (_menu.PlayButton.Contains(screenPos))
+                    if (_menu.ContinueButton.Contains(screenPos))
+                    {
+                        _menu.PulseButton(_menu.ContinueButton);
+                        _audio.Click();
+                        ContinueSavedRun();
+                    }
+                    else if (_menu.NewRunButton.Contains(screenPos))
+                    {
+                        _menu.PulseButton(_menu.NewRunButton);
+                        _audio.Click();
+                        StartRunFromUi();
+                    }
+                    else if (_menu.PlayButton.Contains(screenPos))
                     {
                         _menu.PulseButton(_menu.PlayButton);
                         _audio.Click();
@@ -1713,7 +2074,7 @@ namespace BoomChain.View
             BuildCanvas();
             _hud.SetBest(_best);
             _hud.SetSoundLabel(_soundOn);
-            ShowMainMenu();
+            ShowMenuInternal(false, false); // rebuilding from the menu (theme / LITE) must keep a saved run
             RefreshMenuData();
             UpdateSafeArea();
         }
@@ -1791,6 +2152,8 @@ namespace BoomChain.View
             _weeklyKey = WeeklyChallenge.WeekKey(TodayDate);
             _bestPace.Clear();
             _runPace.Clear();
+            ClearSavedRun();
+            _hintsLeft = MaxFreeHints;
             _tipBombSeen = false;
             _tipStoneSeen = false;
             _tipStreakSeen = false;
@@ -1927,7 +2290,13 @@ namespace BoomChain.View
             {
                 if (_hud.ZoomInButton.Contains(screenPos)) { _hud.PulseButton(_hud.ZoomInButton); ZoomBy(1.4f); return; }
                 if (_hud.ZoomOutButton.Contains(screenPos)) { _hud.PulseButton(_hud.ZoomOutButton); ZoomBy(1f / 1.4f); return; }
-                if (_hud.HintButton.Contains(screenPos)) { _hud.PulseButton(_hud.HintButton); OnHint(); return; }
+                if (_hud.HintButton.Contains(screenPos))
+                {
+                    if (!HintsAllowed) return; // dimmed "NO HINTS" in Daily / Weekly
+                    _hud.PulseButton(_hud.HintButton);
+                    OnHint();
+                    return;
+                }
             }
 
             if (_busy || _session == null || _session.IsOver || _board == null) return;
@@ -2100,8 +2469,31 @@ namespace BoomChain.View
 
         private void OnHint()
         {
+            if (!HintsAllowed) return; // Daily / Weekly are hint-free competitions
             if (_busy || _paused || _tutorialActive || _session == null || _session.IsOver || _board == null) return;
+            if (_hud == null || _hud.AdActive || _adPending || _hintAdPending) return;
 
+            if (_hintsLeft > 0)
+            {
+                _hintsLeft = Mathf.Max(0, _hintsLeft - 1);
+                UpdateHintHud();
+                ShowHintNow(false);
+                SaveRunState();
+                return;
+            }
+
+            // All free hints are spent: the simulated rewarded ad grants one more hint.
+            _hintAdPending = true;
+            _adPending = true;
+            _telemetry.Event("hint_ad", BoomTelemetry.Kv("round", _round, "puzzle", _puzzleMode));
+            float seconds = SaveEnabled ? 1.8f : 0.25f;
+            _hud.PlaySimulatedAd(seconds, OnAdFinished);
+        }
+
+        /// <summary>Shows the current hint on the board (free hint or after the simulated hint ad).</summary>
+        private void ShowHintNow(bool viaAd)
+        {
+            if (_session == null || _session.IsOver || _board == null) return;
             int cell = _session.GetHint(out int optimalTaps);
             if (cell < 0) return;
 
@@ -2109,8 +2501,10 @@ namespace BoomChain.View
             _boardHintUsed = true;
             _board.ShowHint(cell);
             _audio.Hint();
-            _hud.SetHintText("HINT  •  keep tapping the glowing gem  •  optimal: " + optimalTaps + " taps");
-            _telemetry.Event("hint", BoomTelemetry.Kv("round", _round, "optimal", optimalTaps));
+            _hud.SetHintText("HINT  \u2022  keep tapping the glowing gem  \u2022  optimal: " + optimalTaps + " taps");
+            _telemetry.Event("hint", BoomTelemetry.Kv("round", _round, "optimal", optimalTaps, "free_left", _hintsLeft,
+                "ad", viaAd, "puzzle", _puzzleMode));
+            RefreshHudInfo();
         }
 
         private void OnCellTap(int cell)
@@ -2171,9 +2565,10 @@ namespace BoomChain.View
                 else _hud.SetHintText("");
             }
 
-            // Scoring: burst points plus, on the clearing tap, the clear bonus multiplied by the streak.
+            // Scoring: burst points plus, on the clearing tap, the clear bonus multiplied by the streak (capped at ×5).
             int gained = outcome.PointsGained;
-            if (outcome.Solved && _streak > 0) gained += outcome.ClearBonus * _streak;
+            int streakMultiplier = BoomSession.StreakMultiplier(_streak);
+            if (outcome.Solved && streakMultiplier > 1) gained += outcome.ClearBonus * (streakMultiplier - 1);
             if (gained > 0)
             {
                 _pending += gained;
@@ -2190,6 +2585,10 @@ namespace BoomChain.View
                 {
                     _busy = true;
                     StartCoroutine(FailSequence(0.26f));
+                }
+                else
+                {
+                    SaveRunState();
                 }
                 return;
             }
@@ -2220,7 +2619,7 @@ namespace BoomChain.View
             {
                 // Bank the board: pending points become score, the streak grows (unless a rescue was
                 // needed on this board) and the clear banner rolls up the result.
-                int multiplier = 1 + _streak; // the multiplier that was applied to this board's clear bonus
+                int multiplier = BoomSession.StreakMultiplier(_streak); // capped at ×5; applied to this board's clear bonus
                 int levelPoints = _pending;
                 _score += _pending;
                 _pending = 0;
@@ -2239,7 +2638,7 @@ namespace BoomChain.View
                     // Puzzle: stars come from taps used vs par; the lifetime best score is untouched.
                     RefreshScoreHud();
                     RefreshHudInfo();
-                    int stars = PuzzleMode.StarsForTaps(_level, outcome.TapsUsed);
+                    int stars = PuzzleMode.StarsForTaps(_level, outcome.TapsUsed, _boardHintUsed);
                     int par = PuzzleMode.ParTaps(_level);
                     _telemetry.Event("puzzle_solved", BoomTelemetry.Kv("index", _puzzleIndex, "number", _puzzleIndex + 1, "taps", outcome.TapsUsed,
                         "par", par, "budget", _session.TapBudget, "stars", stars, "chain", outcome.ChainCount, "hint", _boardHintUsed,
@@ -2317,6 +2716,7 @@ namespace BoomChain.View
             }
 
             _busy = false;
+            SaveRunState();
         }
 
         private void OnWaveBurst(int wave, int burstsInWave, bool bombInWave)
@@ -2368,7 +2768,7 @@ namespace BoomChain.View
             _puzzlePar = PuzzleMode.ParTaps(_level);
             _puzzleTwoStar = PuzzleMode.TwoStarTaps(_level);
             _puzzleBudget = _level != null ? _level.TapBudget : 0;
-            int earned = solved ? PuzzleMode.StarsForTaps(_level, _puzzleTapsUsed) : 0;
+            int earned = solved ? PuzzleMode.StarsForTaps(_level, _puzzleTapsUsed, _boardHintUsed) : 0;
             int prevBest = _puzzleIndex >= 0 && _puzzleIndex < _puzzleStars.Length ? _puzzleStars[_puzzleIndex] : 0;
             int merged = PuzzleMode.MergeStars(prevBest, earned);
             _puzzleEarnedStars = earned;
@@ -2647,6 +3047,16 @@ namespace BoomChain.View
         private void OnAdFinished()
         {
             _adPending = false;
+            if (_hintAdPending)
+            {
+                _hintAdPending = false;
+                if (_screen == AppScreen.Game && _session != null && !_session.IsOver && _board != null)
+                {
+                    ShowHintNow(true);
+                    SaveRunState();
+                }
+                return;
+            }
             if (_hud.Overlay == BoomHud.OverlayKind.Rescue) GrantRescue();
         }
 
@@ -2673,6 +3083,7 @@ namespace BoomChain.View
             _hud.SetTaps(_session.TapsUsed, _session.TapBudget);
             RefreshScoreHud();
             _busy = false;
+            SaveRunState();
         }
 
         private void ShowGameOverPanel()
@@ -2681,6 +3092,7 @@ namespace BoomChain.View
             _pending = 0; // points of the unfinished board are forfeited
             _streak = 0;
             _paused = false;
+            ClearSavedRun(); // the run is settled: nothing to resume any more
             _games++;
             if (_round > _bestLevel) _bestLevel = _round;
             bool allTimeNewBest = _score > _runStartBest;
@@ -2756,22 +3168,20 @@ namespace BoomChain.View
             if (_weeklyMode) EndWeeklyAttempt(_score);
         }
 
-        /// <summary>Counts one finished Weekly Gauntlet attempt: uses a try, tracks this week's best and logs it.</summary>
+        /// <summary>Settles a finished Weekly Gauntlet attempt: the try was already spent at run start.</summary>
         private void EndWeeklyAttempt(int score)
         {
             EnsureWeeklyRollover();
-            _weeklyUsed = Mathf.Min(WeeklyChallenge.MaxAttempts, _weeklyUsed + 1);
             if (score > _weeklyBest) _weeklyBest = score;
             _telemetry.Event("weekly_end", BoomTelemetry.Kv("week", _weeklyKey, "score", score, "used", _weeklyUsed, "best_week", _weeklyBest,
                 "boards", _runBoardsCleared, "completed", _weeklyCompleted));
             SaveProfile();
         }
 
-        /// <summary>Counts one finished Daily attempt: uses a try, tracks today's best + lifetime stats and the day streak.</summary>
+        /// <summary>Settles a finished Daily attempt: the try was already spent at run start; tracks best, lifetime stats and streak.</summary>
         private void EndDailyAttempt(int score)
         {
             EnsureDailyRollover();
-            _dailyUsed = Mathf.Min(DailyChallenge.MaxAttempts, _dailyUsed + 1);
             if (score > _dailyBest) _dailyBest = score;
             if (score > _dailyBestAllTime) _dailyBestAllTime = score;
             _lifetimeDailyFinished++;
@@ -2843,6 +3253,9 @@ namespace BoomChain.View
 
         public void ResetBestForTests()
         {
+            // Drop any live run silently first (a fresh app start may already be in the auto-tutorial):
+            // keeps tests deterministic and prevents a stale run_end from leaking into the log.
+            if (_screen == AppScreen.Game) ShowMenuInternal(false, false);
             _best = 0;
             _runStartBest = 0;
             _bestLevel = 0;
@@ -2890,6 +3303,11 @@ namespace BoomChain.View
             _weeklyBest = 0;
             _bestPace.Clear();
             _runPace.Clear();
+            _savedRunBlob = string.Empty;
+            _hasSavedRun = false;
+            _savedRunSummary = string.Empty;
+            _hintsLeft = MaxFreeHints;
+            _hintAdPending = false;
             _testTodayKey = 0;
             _tipBombSeen = true; // tests never get one-time tips unless they ask for them explicitly
             _tipStoneSeen = true;
@@ -3038,6 +3456,9 @@ namespace BoomChain.View
             _weeklyBest = 0;
             _bestPace.Clear();
             _runPace.Clear();
+            _savedRunBlob = string.Empty;
+            _hasSavedRun = false;
+            _savedRunSummary = string.Empty;
             _tipBombSeen = false;
             _tipStoneSeen = false;
             _tipStreakSeen = false;
@@ -3085,10 +3506,12 @@ namespace BoomChain.View
                 _weeklyBest = Mathf.Max(0, PlayerPrefs.GetInt(PrefWeeklyBest, 0));
                 int[] pace = BestRunPace.Decode(PlayerPrefs.GetString(PrefBestPace, string.Empty));
                 for (int i = 0; i < pace.Length && _bestPace.Count < BestRunPace.MaxSplits; i++) _bestPace.Add(pace[i]);
+                _savedRunBlob = PlayerPrefs.GetString(PrefSavedRun, string.Empty) ?? string.Empty;
             }
             BoomSettings.ReduceEffects = _reduceFx;
             EnsureDailyRollover();
             EnsureWeeklyRollover();
+            UpdateSavedRunHeader();
         }
 
         private void ClearSavedProfile()
@@ -3139,6 +3562,7 @@ namespace BoomChain.View
             PlayerPrefs.SetInt(PrefWeeklyUsed, Mathf.Clamp(_weeklyUsed, 0, WeeklyChallenge.MaxAttempts));
             PlayerPrefs.SetInt(PrefWeeklyBest, Mathf.Max(0, _weeklyBest));
             PlayerPrefs.SetString(PrefBestPace, BestRunPace.Encode(_bestPace));
+            PlayerPrefs.SetString(PrefSavedRun, _savedRunBlob ?? string.Empty);
             PlayerPrefs.Save();
         }
     }

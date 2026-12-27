@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using BoomChain.Logic;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -544,7 +545,7 @@ namespace BoomChain.View
         {
             total = Mathf.Max(0, total);
             _scoreText.text = streak > 0
-                ? "SCORE " + total + "   •   STREAK ×" + (streak + 1)
+                ? "SCORE " + total + "   •   STREAK ×" + BoomSession.StreakMultiplier(streak)
                 : "SCORE " + total;
             if (total > _shownScore && _shownScore >= 0)
             {
@@ -583,6 +584,37 @@ namespace BoomChain.View
         public void SetHintText(string text)
         {
             _hintLabel.text = text ?? string.Empty;
+        }
+
+        /// <summary>
+        /// Bottom-left HINT button state: "HINT ×free", "HINT • AD" when the free hints are spent,
+        /// or a dimmed "NO HINTS" in Daily / Weekly. It never changes the GameObject active state,
+        /// so test helpers that hide HUD buttons are not overridden by a board reload.
+        /// </summary>
+        public void SetHintState(bool allowed, int freeHints)
+        {
+            if (_hintButton == null || _hintButton.Label == null || _hintButton.Background == null) return;
+            if (!allowed)
+            {
+                _hintButton.Label.text = "NO HINTS";
+                _hintButton.Label.fontSize = 38;
+                _hintButton.Label.color = BoomPalette.Rgb(150, 158, 190, 255);
+                _hintButton.Background.color = BoomPalette.Rgb(40, 36, 78, 255);
+            }
+            else if (freeHints > 0)
+            {
+                _hintButton.Label.text = "HINT \u00D7" + freeHints;
+                _hintButton.Label.fontSize = 44;
+                _hintButton.Label.color = BoomPalette.Rgb(246, 249, 255, 255);
+                _hintButton.Background.color = BoomPalette.Rgb(64, 92, 255, 255);
+            }
+            else
+            {
+                _hintButton.Label.text = "HINT \u2022 AD";
+                _hintButton.Label.fontSize = 38;
+                _hintButton.Label.color = BoomPalette.Rgb(246, 249, 255, 255);
+                _hintButton.Background.color = BoomPalette.Rgb(54, 72, 190, 255);
+            }
         }
 
         /// <summary>Two lines of the top info card (rules during onboarding, live rank/pace/puzzle status later).</summary>
@@ -949,7 +981,7 @@ namespace BoomChain.View
             _panelLine1.fontSize = 46;
             _panelLine1.rectTransform.PlaceInCenter(new Vector2(0f, 252f), new Vector2(900f, 66f));
 
-            _panelLine2.text = "BEST " + Mathf.Max(0, best) + (streak > 0 ? "   \u2022   STREAK \u00D7" + (streak + 1) : "");
+            _panelLine2.text = "BEST " + Mathf.Max(0, best) + (streak > 0 ? "   \u2022   STREAK \u00D7" + BoomSession.StreakMultiplier(streak) : "");
             _panelLine2.color = BoomPalette.TextCaption;
             _panelLine2.fontSize = 34;
             _panelLine2.rectTransform.PlaceInCenter(new Vector2(0f, 184f), new Vector2(900f, 52f));

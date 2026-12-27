@@ -76,6 +76,10 @@ namespace BoomChain.View
         private Text _runsValue;
 
         private BoomHud.HudButton _playButton;
+        private RectTransform _playAltRoot;
+        private BoomHud.HudButton _continueButton;
+        private BoomHud.HudButton _newRunButton;
+        private Text _continueSub;
         private BoomHud.HudButton _howToButton;
         private BoomHud.HudButton _settingsButton;
         private BoomHud.HudButton _howToCloseButton;
@@ -129,6 +133,10 @@ namespace BoomChain.View
         public MenuPage Page { get; private set; }
         public bool ResetConfirm { get; private set; }
         public BoomHud.HudButton PlayButton { get { return _playButton; } }
+        public BoomHud.HudButton ContinueButton { get { return _continueButton; } }
+        public BoomHud.HudButton NewRunButton { get { return _newRunButton; } }
+        public string ContinueSubText { get { return _continueSub != null ? _continueSub.text : string.Empty; } }
+        public bool ResumeVisible { get { return _playAltRoot != null && _playAltRoot.gameObject.activeSelf; } }
         public BoomHud.HudButton DailyButton { get { return _dailyButton; } }
         public BoomHud.HudButton WeeklyButton { get { return _weeklyButton; } }
         public BoomHud.HudButton HowToButton { get { return _howToButton; } }
@@ -523,6 +531,58 @@ namespace BoomChain.View
             UiStyle.TextShadow(label, new Vector2(2f, -4f), 0.36f);
 
             _playButton = new BoomHud.HudButton { Rect = bg.rectTransform, Background = bg, Label = label };
+            BuildPlayAlternates(parent);
+        }
+
+        /// <summary>
+        /// Alternate PLAY row shown when a saved run can be resumed: a wide CONTINUE button with a
+        /// "LEVEL n • SCORE s" subtitle and a compact NEW RUN button next to it.
+        /// </summary>
+        private void BuildPlayAlternates(RectTransform parent)
+        {
+            _playAltRoot = UiKit.Rect("PlayAlternates", parent);
+            _playAltRoot.PlaceInCenter(new Vector2(0f, -196f), new Vector2(940f, 232f));
+
+            // --- CONTINUE (620x232, left) ---
+            Image cShadow = UiKit.NewImage(_playAltRoot, "ContinueShadow", ProcSprites.Shadow, UiStyle.ShadowColor(0.60f), true);
+            cShadow.rectTransform.PlaceInCenter(new Vector2(-160f, -14f), new Vector2(660f, 276f));
+            Image cBg = UiKit.NewImage(_playAltRoot, "ContinueButtonBg", ProcSprites.RoundedRectGradient, PrimaryBlue, true);
+            cBg.rectTransform.PlaceInCenter(new Vector2(-160f, 0f), new Vector2(620f, 232f));
+            UiStyle.GlossAndOutline(cBg, new Vector2(620f, 232f), BoomPalette.Rgb(196, 222, 255, 190), 0.16f);
+            Image cShine = UiKit.NewImage(cBg.transform, "ContinueShine", ProcSprites.RoundedRect, new Color(1f, 1f, 1f, 0.12f), true);
+            cShine.rectTransform.PlaceInCenter(new Vector2(0f, 78f), new Vector2(500f, 14f));
+            Image cIconShadow = UiKit.NewImage(cBg.transform, "ContinueIconShadow", ProcSprites.Triangle, new Color(0.02f, 0.05f, 0.15f, 0.32f));
+            cIconShadow.rectTransform.PlaceInCenter(new Vector2(-232f, -2f), new Vector2(64f, 68f));
+            Image cIcon = UiKit.NewImage(cBg.transform, "ContinueIcon", ProcSprites.Triangle, PrimaryInk);
+            cIcon.rectTransform.PlaceInCenter(new Vector2(-236f, 2f), new Vector2(64f, 68f));
+            Text cLabel = UiKit.NewText(cBg.transform, "ContinueButtonText", "CONTINUE", 68, PrimaryInk, TextAnchor.MiddleCenter, FontStyle.Bold);
+            cLabel.rectTransform.PlaceInCenter(new Vector2(44f, 28f), new Vector2(500f, 86f));
+            UiStyle.TextShadow(cLabel, new Vector2(2f, -4f), 0.34f);
+            _continueSub = UiKit.NewText(cBg.transform, "ContinueSubText", "LEVEL 1  \u2022  SCORE 0", 26, BoomPalette.Rgb(214, 228, 255, 255), TextAnchor.MiddleCenter, FontStyle.Bold);
+            _continueSub.rectTransform.PlaceInCenter(new Vector2(44f, -46f), new Vector2(520f, 38f));
+            _continueButton = new BoomHud.HudButton { Rect = cBg.rectTransform, Background = cBg, Label = cLabel };
+
+            // --- NEW RUN (300x232, right) ---
+            Image nShadow = UiKit.NewImage(_playAltRoot, "NewRunShadow", ProcSprites.Shadow, UiStyle.ShadowColor(0.52f), true);
+            nShadow.rectTransform.PlaceInCenter(new Vector2(320f, -14f), new Vector2(338f, 276f));
+            Image nBg = UiKit.NewImage(_playAltRoot, "NewRunButtonBg", ProcSprites.RoundedRectGradient, BoomPalette.Rgb(34, 26, 88, 255), true);
+            nBg.rectTransform.PlaceInCenter(new Vector2(320f, 0f), new Vector2(300f, 232f));
+            UiStyle.GlossAndOutline(nBg, new Vector2(300f, 232f), BoomPalette.WithAlpha(BoomPalette.NeonCyan, 0.42f), 0.12f);
+            Text nLabel = UiKit.NewText(nBg.transform, "NewRunButtonText", "NEW RUN", 40, BoomPalette.Rgb(232, 238, 255, 255), TextAnchor.MiddleCenter, FontStyle.Bold);
+            nLabel.rectTransform.PlaceInCenter(new Vector2(0f, 0f), new Vector2(280f, 160f));
+            UiStyle.TextShadow(nLabel, new Vector2(1.5f, -3f), 0.35f);
+            _newRunButton = new BoomHud.HudButton { Rect = nBg.rectTransform, Background = nBg, Label = nLabel };
+
+            _playAltRoot.gameObject.SetActive(false);
+        }
+
+        /// <summary>Switches the PLAY row between the single PLAY button and CONTINUE + NEW RUN.</summary>
+        public void SetResume(bool hasSavedRun, string summary)
+        {
+            if (_playAltRoot == null) return;
+            _playAltRoot.gameObject.SetActive(hasSavedRun);
+            if (_playButton != null && _playButton.Background != null) _playButton.Background.gameObject.SetActive(!hasSavedRun);
+            if (_continueSub != null) _continueSub.text = summary ?? string.Empty;
         }
 
         private static void AddStat(Transform card, string id, string caption, Color valueColor, Color accent, out Text valueText)
@@ -667,7 +727,7 @@ namespace BoomChain.View
             _settingsCloseButton = MakeButton(_settingsCard, "SettingsClose", "BACK", 46, new Vector2(0f, -394f), new Vector2(780f, 142f),
                 PrimaryBlue, PrimaryInk, new Vector2(0f, -11f), PrimaryShadow, true);
 
-            Text version = UiKit.NewText(_settingsCard, "SettingsVersion", "CHAINOKU   •   ALPHA 0.11", 26, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.70f), TextAnchor.MiddleCenter, FontStyle.Bold);
+            Text version = UiKit.NewText(_settingsCard, "SettingsVersion", "CHAINOKU   •   ALPHA 0.12", 26, BoomPalette.WithAlpha(BoomPalette.TextCaption, 0.70f), TextAnchor.MiddleCenter, FontStyle.Bold);
             version.rectTransform.PlaceInCenter(new Vector2(0f, -500f), new Vector2(840f, 34f));
         }
 

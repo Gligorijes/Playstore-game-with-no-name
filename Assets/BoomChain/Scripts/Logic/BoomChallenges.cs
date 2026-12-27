@@ -8,9 +8,9 @@ namespace BoomChain.Logic
     /// Puzzle mode: 12 deterministic fixed boards shared by every install (per-puzzle seed +
     /// fixed generator rounds for a steady difficulty ramp from a clean 19-cell hexagon up to a
     /// 44-cell board with bombs, stones and 4-gems). Three stars per board:
-    ///   3 stars = clear in PlannedTaps or fewer (par / verified optimum or planner length)
-    ///   2 stars = clear within PlannedTaps + half of the board's slack
-    ///   1 star  = clear anywhere within the tap budget
+    ///   3 stars = clear in PlannedTaps or fewer, WITHOUT using a hint (par / verified optimum or planner length)
+    ///   2 stars = clear within PlannedTaps + half of the board's slack, without a hint
+    ///   1 star  = clear anywhere within the tap budget, or any clear that used a hint
     /// Clearing a board with at least one star unlocks the next puzzle; best stars are kept.
     /// </summary>
     public static class PuzzleMode
@@ -80,10 +80,14 @@ namespace BoomChain.Logic
             return planned + Math.Max(1, slack / 2);
         }
 
-        /// <summary>0 for a failed / over-budget attempt, else 1, 2 or 3 stars.</summary>
-        public static int StarsForTaps(BoomLevel level, int tapsUsed)
+        /// <summary>
+        /// 0 for a failed / over-budget attempt, else 1, 2 or 3 stars. A clear that used a hint is
+        /// worth at most 1 star — hints show the path, so they cannot earn par or 2-star credit.
+        /// </summary>
+        public static int StarsForTaps(BoomLevel level, int tapsUsed, bool hintUsed = false)
         {
             if (level == null || tapsUsed <= 0 || tapsUsed > level.TapBudget) return 0;
+            if (hintUsed) return 1;
             if (tapsUsed <= level.PlannedTaps) return 3;
             if (tapsUsed <= TwoStarTaps(level)) return 2;
             return 1;
@@ -183,7 +187,7 @@ namespace BoomChain.Logic
             sb.Append(Math.Max(1, tapsUsed)).Append(" taps used (par ").Append(Math.Max(1, parTaps)).Append(")  \u2022  ")
               .Append(Math.Max(0, Math.Min(MaxStars, totalStars))).Append('/').Append(MaxStars).Append(" stars\n");
             sb.Append("Can you beat it? #Chainoku");
-            return sb.ToString();
+            return ShareLinks.WithStore(sb.ToString());
         }
     }
 }

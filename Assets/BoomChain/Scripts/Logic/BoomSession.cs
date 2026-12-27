@@ -54,6 +54,13 @@ namespace BoomChain.Logic
     {
         public const int ClearBonusBase = 100;
         public const int ClearBonusPerSpareTap = 25;
+        public const int MaxStreakMultiplier = 5;
+
+        /// <summary>Clear bonus multiplier for a run streak: 1 at streak 0, then +1 per clean board, capped at ×5.</summary>
+        public static int StreakMultiplier(int streak)
+        {
+            return Math.Min(MaxStreakMultiplier, 1 + Math.Max(0, streak));
+        }
 
         private static readonly BurstInfo[] NoBursts = new BurstInfo[0];
         private static readonly HitInfo[] NoHits = new HitInfo[0];

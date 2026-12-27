@@ -1,4 +1,4 @@
-# Chainoku — Play Store listing (ASO paket, alpha 0.11)
+# Chainoku — Play Store listing (ASO paket, alpha 0.12)
 
 Sve ispod je tekst koji se kopira u Play Console (App content / Main store listing) plus checklista
 za grafiku i odgovore za Data safety. Naslovi i kratki opisi su tvrdo ograničeni (30 / 80 znakova).
@@ -39,6 +39,13 @@ WEEKLY GAUNTLET & BEST-RUN PACE
 Every week brings a new 5-board Gauntlet with the same boards for everyone and three tries. Chase
 your weekly best, then race your own best run while you play: the HUD pace strip shows if you are
 ahead of or behind your personal best score, board by board.
+
+FAIR PLAY, HINTS & CONTINUE
+Tap budgets are tight: plan your order, because a streak bonus caps at ×5 and only clean clears
+keep it alive. Each run includes 3 free hints (more via a rewarded ad), Daily and Weekly are
+hint-free, and a hinted Puzzle clear is worth 1 star. Your run is saved after every move: if
+Android closes the app, tap CONTINUE and pick up exactly where you left off. Daily and Weekly
+tries are spent when you start, so nothing can be refunded by killing the app.
 
 CHAIN RANK & PUZZLES
 Climb 10 Chain Ranks (Rookie to Chain Legend) with your best score and watch the progress bar
@@ -104,6 +111,13 @@ NEDELJNI GAUNTLET I BEST-RUN PACE
 Svake nedelje stiže novi Gauntlet od 5 tabli — iste table za sve igrače i tri pokušaja. Juri
 nedeljni najbolji skor, a onda se trkaj sa svojom najboljom partijom: HUD info traka pokazuje
 da li si ispred ili iza ličnog rekorda, tablu po tablu.
+
+POŠTENA IGRA, HINTOVI I CONTINUE
+Tap budžeti su strogi: isplaniraj redosled, jer je streak bonus ograničen na ×5 i samo čista
+čišćenja ga održavaju. Svaka partija ima 3 besplatna hinta (dalje uz nagradnu reklamu), Daily i
+Weekly su bez hintova, a puzzle sa hintom vredi 1 zvezdicu. Partija se čuva posle svakog poteza:
+ako Android zatvori aplikaciju, pritisni CONTINUE i nastavi tačno gde si stao. Daily i Weekly
+pokušaji se troše na startu, pa gašenje aplikacije ne može da ih vrati.
 
 CHAIN RANK I PUZZLES
 Napreduj kroz 10 Chain Rank-ova (Rookie do Chain Legend) sa najboljim skorom i gledaj kako se

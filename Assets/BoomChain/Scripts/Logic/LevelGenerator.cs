@@ -17,15 +17,16 @@ namespace BoomChain.Logic
     ///   rounds 9-11: 32-36 cells, 4 + 3                    rounds 12-15: 34-39 cells, 5 + 4
     ///   rounds 16-19: 36-41 cells, 5 + 4 + 4-gems start    round 20+: 38-44 cells, 6 + 4, tighter budget
     ///
-    /// A tier fixes the cell range, W1..W4 (how often gems need 1..4 hits), bombs, stones, the
-    /// target window for the verified clearing length and the slack percent on top of it.
+    /// A tier fixes the cell range, W1..W4 (how often gems need 1..4 hits), bombs, stones and the
+    /// target window for the verified clearing length. The tap-budget slack is no longer a tier
+    /// percentage: SlackFor(round, plan) tightens it from +70% (rounds 1-2) to +4 / +3 / +2 taps.
     ///
     /// Because the board is drawn again (new attempt seed) until its planned length falls into the
     /// tier window, pacing stays smooth. Generation is fully deterministic.
     ///
-    /// The tap budget is PlannedTaps + slack, where PlannedTaps is a verified clearing length
-    /// (exact optimum for boards with at most 19 standing gems, BoomPlanner result otherwise), so
-    /// every board is always solvable within its budget.
+    /// The tap budget is PlannedTaps + SlackFor(round, PlannedTaps), where PlannedTaps is a
+    /// verified clearing length (exact optimum for boards with at most 19 standing gems,
+    /// BoomPlanner result otherwise), so every board is always solvable within its budget.
     /// </summary>
     public static class LevelGenerator
     {
@@ -105,12 +106,26 @@ namespace BoomChain.Logic
             return TierOf(38, 44, 2, 20, 52, 26, 6, 4, 22, 30, 34);
         }
 
-        /// <summary>Slack tightens further once the biggest boards are reached (round 20+).</summary>
-        public static int SlackPercentForRound(int round)
+        /// <summary>
+        /// Extra taps granted above the verified clearing plan. Tightened after playtest
+        /// simulation: rounds 1-2 keep the generous +70% onboarding slack (min 2), rounds 3-6 get
+        /// +4, rounds 7-14 +3 and rounds 15+ +2. The old percentage curve let a "tap the smallest
+        /// number" bot cruise past level 25; this curve makes planning matter from level 3 on.
+        /// </summary>
+        public static int SlackFor(int round, int plannedTaps)
         {
-            int pct = GetTier(round).SlackPercent;
-            if (round > 20) pct = Math.Max(24, pct - (round - 20));
-            return pct;
+            int planned = Math.Max(1, plannedTaps);
+            if (round <= 2) return Math.Max(2, (int)Math.Round(planned * 0.70, MidpointRounding.AwayFromZero));
+            if (round <= 6) return 4;
+            if (round <= 14) return 3;
+            return 2;
+        }
+
+        /// <summary>Extra taps granted by one rewarded rescue: max(3, 15% of the board budget).</summary>
+        public static int RescueTapsFor(int budget)
+        {
+            int b = Math.Max(1, budget);
+            return Math.Max(3, (int)Math.Round(b * 0.15, MidpointRounding.AwayFromZero));
         }
 
         private static Tier TierOf(int minCells, int maxCells, int w1, int w2, int w3, int w4, int bombs, int holes,
@@ -231,11 +246,10 @@ namespace BoomChain.Logic
 
         private static BoomLevel Finish(BoomLevel level, int round)
         {
-            int slackPercent = SlackPercentForRound(round);
-            int slack = Math.Max(2, (int)Math.Round(level.PlannedTaps * (slackPercent / 100.0), MidpointRounding.AwayFromZero));
+            int slack = SlackFor(round, level.PlannedTaps);
             int budget = level.PlannedTaps + slack;
             level.TapBudget = budget;
-            level.RescueTaps = Math.Max(5, (int)Math.Round(budget * 0.20, MidpointRounding.AwayFromZero));
+            level.RescueTaps = RescueTapsFor(budget);
             return level;
         }
 

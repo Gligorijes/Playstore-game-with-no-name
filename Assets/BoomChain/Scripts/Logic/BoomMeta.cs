@@ -108,7 +108,7 @@ namespace BoomChain.Logic
             sb.Append("Tries used: ").Append(Math.Min(Math.Max(attemptsUsed, 1), MaxAttempts)).Append("/").Append(MaxAttempts);
             if (aliveStreak > 0) sb.Append(" \u2022 Daily streak ").Append(aliveStreak);
             sb.Append("\nCan you beat today's Chainoku Daily?");
-            return sb.ToString();
+            return ShareLinks.WithStore(sb.ToString());
         }
     }
 
@@ -123,7 +123,7 @@ namespace BoomChain.Logic
             sb.Append(" \u2022 ").Append(Math.Max(0, boardsCleared)).Append(Math.Max(0, boardsCleared) == 1 ? " board" : " boards").Append(" cleared");
             if (bestChain > 0) sb.Append(" \u2022 Best chain \u00D7").Append(bestChain);
             sb.Append("\nHow long can you keep the chain going? #Chainoku");
-            return sb.ToString();
+            return ShareLinks.WithStore(sb.ToString());
         }
     }
 
@@ -180,6 +180,18 @@ namespace BoomChain.Logic
         public static bool IsUnlocked(int index, ulong unlockedMask)
         {
             return index >= 0 && index < Count && (unlockedMask & (1UL << index)) != 0;
+        }
+    }
+
+    /// <summary>Shared share-message footer: the Play Store page lets a friend install the game.</summary>
+    public static class ShareLinks
+    {
+        // The package is fixed (com.hexflow.chainoku); the listing goes live when the app is published.
+        public const string PlayStore = "https://play.google.com/store/apps/details?id=com.hexflow.chainoku";
+
+        public static string WithStore(string text)
+        {
+            return (text ?? string.Empty) + "\n" + PlayStore;
         }
     }
 
@@ -259,7 +271,7 @@ namespace BoomChain.Logic
             sb.Append('\n');
             sb.Append("Tries used: ").Append(Math.Min(Math.Max(attemptsUsed, 1), max)).Append('/').Append(max).Append('\n');
             sb.Append("Can you beat this week's Gauntlet? #Chainoku");
-            return sb.ToString();
+            return ShareLinks.WithStore(sb.ToString());
         }
     }
 
@@ -347,8 +359,12 @@ namespace BoomChain.Logic
             "MASTER", "GRANDMASTER", "ARCHITECT", "COSMIC LEGEND", "CHAIN LEGEND"
         };
 
-        /// <summary>Minimum best score for each rank (strictly ascending; rank 0 starts at 0).</summary>
-        public static readonly int[] Thresholds = { 0, 400, 1200, 3000, 6000, 10000, 16000, 25000, 40000, 65000 };
+        /// <summary>
+        /// Minimum best score for each rank (strictly ascending; rank 0 starts at 0). Recalibrated
+        /// for the tightened tap-budget curve and the ×5 streak cap (a perfect run reaches ~35,000
+        /// around board 20 and ~51,000 at board 30 in simulation).
+        /// </summary>
+        public static readonly int[] Thresholds = { 0, 400, 1200, 3000, 5000, 8000, 12000, 17000, 25000, 35000 };
 
         public static int IndexFor(int bestScore)
         {

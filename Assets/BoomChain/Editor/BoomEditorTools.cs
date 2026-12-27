@@ -26,8 +26,8 @@ namespace BoomChain.EditorTools
         public const string IconDir = "Assets/BoomChain/Icon";
         public const string IconPath = IconDir + "/ChainokuIcon.png";
         public const string AndroidPackage = "com.hexflow.chainoku";
-        public const string VersionName = "0.11.0";
-        public const int VersionCode = 11;
+        public const string VersionName = "0.12.0";
+        public const int VersionCode = 12;
 
         [MenuItem("Chainoku/Create Main Scene")]
         public static void CreateMainScene()

@@ -886,11 +886,17 @@ namespace BoomChain.Tests
                     Assert.GreaterOrEqual(a.PlannedTaps, Math.Max(1, tier.MinPlanned - 2), what + " planned lower sanity");
                     Assert.LessOrEqual(a.PlannedTaps, tier.MaxPlanned + 2, what + " planned upper sanity");
 
-                    int slackPct = LevelGenerator.SlackPercentForRound(round);
-                    int slack = Math.Max(2, (int)Math.Round(a.PlannedTaps * (slackPct / 100.0), MidpointRounding.AwayFromZero));
+                    int slack = LevelGenerator.SlackFor(round, a.PlannedTaps);
+                    Assert.GreaterOrEqual(slack, 2, what + " slack is at least 2");
+                    if (round <= 2) Assert.AreEqual(Math.Max(2, (int)Math.Round(a.PlannedTaps * 0.70, MidpointRounding.AwayFromZero)), slack, what + " onboarding slack");
+                    if (round >= 3 && round <= 6) Assert.AreEqual(4, slack, what + " slack rounds 3-6");
+                    if (round >= 7 && round <= 14) Assert.AreEqual(3, slack, what + " slack rounds 7-14");
+                    if (round >= 15) Assert.AreEqual(2, slack, what + " slack rounds 15+");
                     Assert.AreEqual(a.PlannedTaps + slack, a.TapBudget, what + " budget formula");
                     Assert.Greater(a.TapBudget, a.PlannedTaps, what + " budget must exceed the plan");
-                    Assert.AreEqual(Math.Max(5, (int)Math.Round(a.TapBudget * 0.20, MidpointRounding.AwayFromZero)), a.RescueTaps, what + " rescue taps");
+                    Assert.LessOrEqual(slack, 4, what + " roughly four spare taps at most after the onboarding rounds");
+                    Assert.AreEqual(LevelGenerator.RescueTapsFor(a.TapBudget), a.RescueTaps, what + " rescue taps");
+                    Assert.GreaterOrEqual(a.RescueTaps, 3, what + " rescue is at least three taps");
                 }
             }
         }
@@ -1026,7 +1032,8 @@ namespace BoomChain.Tests
             Assert.AreEqual(0, t.StoneCount);
             Assert.AreEqual(2, t.PlannedTaps);
             Assert.AreEqual(4, t.TapBudget);
-            Assert.AreEqual(5, t.RescueTaps);
+            Assert.AreEqual(LevelGenerator.RescueTapsFor(4), t.RescueTaps, "a rescue adds three taps on the tutorial board");
+            Assert.AreEqual(3, t.RescueTaps);
             Assert.IsTrue(t.ExactBudget);
 
             int target = LevelGenerator.TutorialTargetCell;
@@ -1272,8 +1279,11 @@ namespace BoomChain.Tests
             Assert.IsTrue(share.Contains("×14"));
             Assert.IsTrue(share.Contains("Tries used: 2/3"));
             Assert.IsTrue(share.Contains("Daily streak 5"));
+            StringAssert.Contains(ShareLinks.PlayStore, share, "daily share carries the Play Store link");
+            Assert.IsTrue(share.Contains("https://play.google.com/store/apps/details?id=com.hexflow.chainoku"));
             string noStreak = DailyChallenge.ShareText(20261225, 0, 1, 0, 1, 0);
             Assert.IsFalse(noStreak.Contains("Daily streak"));
+            StringAssert.Contains(ShareLinks.PlayStore, noStreak);
 
             string run = RunShare.Text(98765, 12, 11, 9);
             Assert.IsTrue(run.Contains("98,765"));
@@ -1359,7 +1369,7 @@ namespace BoomChain.Tests
             Assert.IsTrue(lvl.ExactBudget);
             Assert.AreEqual(4, lvl.PlannedTaps);
             Assert.AreEqual(7, lvl.TapBudget, "planned 4 + 3 spare taps");
-            Assert.GreaterOrEqual(lvl.RescueTaps, 5);
+            Assert.AreEqual(3, lvl.RescueTaps, "rescues give three taps");
             Assert.IsFalse(lvl.Thresholds.SequenceEqual(LevelGenerator.GenerateTutorial().Thresholds), "warmup is a different board than the tutorial");
             Assert.IsTrue(lvl.Shape.IsConnected);
 
@@ -1484,8 +1494,9 @@ namespace BoomChain.Tests
             Assert.AreEqual(3, ChainRank.RankUpIndex(100, 3000), "a big jump can skip ranks");
             Assert.AreEqual(9, ChainRank.RankUpIndex(1200, 65000));
             Assert.AreEqual("RANK UP  \u2022  TACTICIAN", ChainRank.RankUpTitle(3));
-            StringAssert.Contains("ORBITER at 6,000", ChainRank.RankUpDetail(3));
+            StringAssert.Contains("ORBITER at 5,000", ChainRank.RankUpDetail(3));
             StringAssert.Contains("Top rank", ChainRank.RankUpDetail(9));
+            Assert.AreEqual(35000, ChainRank.Thresholds[ChainRank.Count - 1], "top rank recalibrated for the ×5 streak cap");
 
             // Menu / profile / game-over wording.
             Assert.AreEqual("CHAIN RANK  \u2022  CHAINER", ChainRank.MenuTitle(1500));
@@ -1550,6 +1561,12 @@ namespace BoomChain.Tests
                 Assert.AreEqual(2, PuzzleMode.StarsForTaps(lvl, two));
                 Assert.AreEqual(1, PuzzleMode.StarsForTaps(lvl, two + 1));
                 Assert.AreEqual(1, PuzzleMode.StarsForTaps(lvl, lvl.TapBudget), "clearing on the last tap is 1 star");
+                // Hints cap the reward at one star, even when cleared at or below par.
+                Assert.AreEqual(1, PuzzleMode.StarsForTaps(lvl, par, true), "a hinted par clear is only 1 star");
+                Assert.AreEqual(1, PuzzleMode.StarsForTaps(lvl, par + 1, true));
+                Assert.AreEqual(1, PuzzleMode.StarsForTaps(lvl, lvl.TapBudget, true));
+                Assert.AreEqual(0, PuzzleMode.StarsForTaps(lvl, lvl.TapBudget + 1, true), "a hinted over-budget failure is still 0");
+                Assert.AreEqual(0, PuzzleMode.StarsForTaps(lvl, 0, true));
 
                 // The advertised par is really executable: replay the verified plan and earn 3 stars.
                 BoomSession sim = new BoomSession(lvl);
@@ -1630,6 +1647,36 @@ namespace BoomChain.Tests
             StringAssert.Contains("12 taps used (par 13)", share);
             StringAssert.Contains("14/36 stars", share);
             StringAssert.Contains("Can you beat it?", share);
+            StringAssert.Contains(ShareLinks.PlayStore, share, "puzzle share carries the Play Store link");
+            StringAssert.Contains(ShareLinks.PlayStore, RunShare.Text(12340, 7, 6, 14), "run share carries the Play Store link");
+        }
+
+        [Test]
+        public void Scoring_StreakMultiplier_CapsAtFive_And_SlackCurve_Tightens()
+        {
+            Assert.AreEqual(5, BoomSession.MaxStreakMultiplier);
+            Assert.AreEqual(1, BoomSession.StreakMultiplier(0));
+            Assert.AreEqual(2, BoomSession.StreakMultiplier(1));
+            Assert.AreEqual(3, BoomSession.StreakMultiplier(2));
+            Assert.AreEqual(4, BoomSession.StreakMultiplier(3));
+            Assert.AreEqual(5, BoomSession.StreakMultiplier(4));
+            Assert.AreEqual(5, BoomSession.StreakMultiplier(5), "the multiplier is capped at ×5");
+            Assert.AreEqual(5, BoomSession.StreakMultiplier(50), "very long streaks stay at ×5");
+            Assert.AreEqual(1, BoomSession.StreakMultiplier(-3), "negative streaks clamp to ×1");
+
+            // Tightened budget curve: generous onboarding (rounds 1-2), then +4 / +3 / +2 taps.
+            Assert.AreEqual(2, LevelGenerator.SlackFor(1, 3), "round 1: 70% of 3 rounds to 2");
+            Assert.AreEqual(2, LevelGenerator.SlackFor(2, 2), "minimum two spare taps");
+            Assert.AreEqual(4, LevelGenerator.SlackFor(2, 5), "70% of 5 = 3.5 rounds away from zero to 4");
+            for (int r = 3; r <= 6; r++) Assert.AreEqual(4, LevelGenerator.SlackFor(r, 9), "rounds 3-6 get +4");
+            for (int r = 7; r <= 14; r++) Assert.AreEqual(3, LevelGenerator.SlackFor(r, 15), "rounds 7-14 get +3");
+            for (int r = 15; r <= 40; r++) Assert.AreEqual(2, LevelGenerator.SlackFor(r, 24), "rounds 15+ get +2");
+            Assert.AreEqual(3, LevelGenerator.RescueTapsFor(5));
+            Assert.AreEqual(3, LevelGenerator.RescueTapsFor(12));
+            Assert.AreEqual(3, LevelGenerator.RescueTapsFor(20), "3.6 rounds to 4? no: 20 * 0.15 = 3.0");
+            Assert.AreEqual(4, LevelGenerator.RescueTapsFor(24), "24 * 0.15 = 3.6 -> 4");
+            Assert.AreEqual(5, LevelGenerator.RescueTapsFor(30), "30 * 0.15 = 4.5 -> 5 (away from zero)");
+            Assert.AreEqual(3, LevelGenerator.RescueTapsFor(1), "always at least 3 taps");
         }
 
         // ------------------------------------------------------------------ alpha 0.11: weekly gauntlet + best-run pace
@@ -1684,6 +1731,7 @@ namespace BoomChain.Tests
             StringAssert.Contains("Best chain \u00D714", share);
             StringAssert.Contains("Tries used: 2/3", share);
             StringAssert.Contains("Can you beat this week's Gauntlet? #Chainoku", share);
+            StringAssert.Contains(ShareLinks.PlayStore, share, "weekly share carries the Play Store link");
             StringAssert.Contains("5/5 boards cleared", WeeklyChallenge.ShareText(monday, 0, 9, 0, 2)); // boards clamp to 5
             StringAssert.Contains("0/5 boards cleared", WeeklyChallenge.ShareText(monday, 0, -3, 0, 2)); // negative clamps to 0
             StringAssert.Contains("Tries used: 1/3", WeeklyChallenge.ShareText(monday, 5, 1, 2, 0)); // at least 1

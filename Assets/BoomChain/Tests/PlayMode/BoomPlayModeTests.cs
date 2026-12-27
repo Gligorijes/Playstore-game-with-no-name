@@ -434,14 +434,39 @@ namespace BoomChain.Tests
             int plainCell, burstCell;
             ulong seed = FindRichRound1Seed(out plainCell, out burstCell);
             yield return Setup(1, seed);
+            Assert.IsTrue(_app.HintsAllowed, "endless runs allow hints");
+            Assert.AreEqual(3, _app.HintsLeft, "three free hints per run");
+            Assert.AreEqual("HINT ×3", _app.Hud.HintButton.Label.text);
 
             _app.PressAt(ButtonCenterToScreen(_app.Hud.HintButton));
             yield return null;
             Assert.AreEqual(0, _app.Session.TapsUsed, "hint must not consume a tap");
+            Assert.AreEqual(2, _app.HintsLeft, "a free hint is spent");
+            Assert.AreEqual("HINT ×2", _app.Hud.HintButton.Label.text);
             Text hintText = FindText(_app, "HintText");
             int hinted = _app.Session.GetHint(out int optimal);
             Assert.IsTrue(hintText.text.StartsWith("HINT"), "hint text: " + hintText.text);
             Assert.IsTrue(hintText.text.Contains("optimal: " + optimal + " taps"), "hint text: " + hintText.text);
+
+            // Two more free hints, then the button switches to the rewarded-ad mode.
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.HintButton));
+            yield return null;
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.HintButton));
+            yield return null;
+            Assert.AreEqual(0, _app.HintsLeft);
+            Assert.AreEqual("HINT • AD", _app.Hud.HintButton.Label.text);
+            Assert.AreEqual(0, _app.Session.TapsUsed, "three free hints still cost no tap");
+            _app.Telemetry.ClearMemory();
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.HintButton));
+            yield return null;
+            Assert.IsTrue(_app.AdPlaying, "a fourth hint starts the simulated rewarded ad");
+            yield return new WaitForSecondsRealtime(0.45f);
+            Assert.IsFalse(_app.AdPlaying, "the simulated hint ad finished");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"hint_ad\"")), "hint_ad logged");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"hint\"") && e.Contains("\"ad\":true")), "ad hint logged");
+            Assert.IsTrue(hintText.text.StartsWith("HINT"), "the rewarded hint is shown after the ad: " + hintText.text);
+            Assert.AreEqual(0, _app.Session.TapsUsed, "the rewarded hint also costs no tap");
+            Assert.AreEqual(0, _app.HintsLeft, "ad hints never refill the free counter");
 
             // Tapping the hinted gem is a legal tap: the hint text is hidden by the next tap.
             SetHudButtons(_app, false);
@@ -1494,10 +1519,22 @@ namespace BoomChain.Tests
             Assert.IsTrue(special.text.Length > 0);
             Assert.LessOrEqual(special.preferredWidth, 1040f, "special rule line overflows: " + special.preferredWidth);
             CheckFits(_app.Hud.PauseButton.Label, 380f, "PAUSE label");
+            _app.Hud.SetHintState(true, 3);
+            CheckFits(_app.Hud.HintButton.Label, 380f, "HINT ×3 label");
+            _app.Hud.SetHintState(true, 0);
+            CheckFits(_app.Hud.HintButton.Label, 380f, "HINT • AD label");
+            _app.Hud.SetHintState(false, 0);
+            CheckFits(_app.Hud.HintButton.Label, 380f, "NO HINTS label");
+            _app.Hud.SetHintState(true, _app.HintsLeft);
 
-            // Longest score line: big score plus streak.
+            // Longest score line: big score plus streak (the multiplier display is capped at ×5).
             _app.Hud.SetScore(1234560, 9);
             Assert.LessOrEqual(score.preferredWidth, 1010f, "score + streak line overflows: " + score.text);
+            StringAssert.EndsWith("STREAK ×5", score.text, "streak multiplier display is capped at ×5");
+            _app.Hud.SetScore(1234560, 3);
+            StringAssert.EndsWith("STREAK ×4", score.text);
+            _app.Hud.SetScore(1234560, 0);
+            Assert.AreEqual("SCORE 1234560", score.text);
 
             // Hint line on a big board.
             _app.PressAt(ButtonCenterToScreen(_app.Hud.HintButton));
@@ -1654,6 +1691,16 @@ namespace BoomChain.Tests
             _app.Menu.SetRank(ChainRank.MenuTitle(65000), 1f, ChainRank.MenuDetail(65000));
             CheckFits(FindText(_app, "MenuRankNext"), 640f, "menu rank detail (top)");
             _app.Menu.SetRank(ChainRank.MenuTitle(0), 0f, ChainRank.MenuDetail(0));
+            // Resume row: CONTINUE (with subtitle) + NEW RUN instead of the single PLAY button.
+            _app.Menu.SetResume(true, "WEEKLY 5/5  •  SCORE 12,345,678");
+            CheckFits(_app.Menu.ContinueButton.Label, 500f, "CONTINUE label");
+            CheckFits(FindText(_app, "ContinueSubText"), 520f, "CONTINUE subtitle (weekly worst case)");
+            CheckFits(_app.Menu.NewRunButton.Label, 280f, "NEW RUN label");
+            _app.Menu.SetResume(true, "LEVEL 999  •  SCORE 12,345,678");
+            CheckFits(FindText(_app, "ContinueSubText"), 520f, "CONTINUE subtitle (endless worst case)");
+            _app.Menu.SetResume(false, null);
+            Assert.IsTrue(_app.Menu.PlayButton.Rect.gameObject.activeSelf, "PLAY is visible without a saved run");
+            Assert.IsFalse(_app.Menu.ResumeVisible, "the CONTINUE + NEW RUN row is hidden without a saved run");
             CheckFits(_app.Menu.DailyButton.Label, 252f, "DAILY label");
             CheckFits(_app.Menu.WeeklyButton.Label, 252f, "WEEKLY label");
             CheckFits(_app.Menu.PuzzlesButton.Label, 252f, "PUZZLES label");
@@ -1811,6 +1858,9 @@ namespace BoomChain.Tests
             Assert.IsFalse(_app.TutorialActive, "Daily never runs the guided tutorial");
             Assert.AreEqual(DailyChallenge.SeedFor(20261225), _app.RunSeed, "Daily uses the date seed");
             Assert.AreEqual("DAILY 1", FindText(_app, "Level").text);
+            Assert.AreEqual(1, _app.DailyUsed, "the Daily try is spent at the start of the attempt");
+            Assert.IsFalse(_app.HintsAllowed, "Daily is hint-free");
+            Assert.AreEqual("NO HINTS", _app.Hud.HintButton.Label.text, "the HINT button is dimmed to NO HINTS in Daily");
 
             // Pause panel: daily wording (no rescues); sound toggle mutes and resumes the music too.
             _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
@@ -1849,6 +1899,7 @@ namespace BoomChain.Tests
             StringAssert.Contains("Dec 25", _app.LastShareText);
             StringAssert.Contains("Tries used: 1/3", _app.LastShareText);
             StringAssert.Contains("Daily streak 1", _app.LastShareText);
+            StringAssert.Contains(ShareLinks.PlayStore, _app.LastShareText, "daily share carries the Play Store link");
             Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"share\"") && e.Contains("\"daily\":true")), "share logged");
             Assert.IsTrue(_app.Hud.ToastQueueLength >= 1, "share shows toast feedback");
 
@@ -1859,7 +1910,7 @@ namespace BoomChain.Tests
             Assert.IsTrue(_app.DailyMode, "NEXT TRY stays in the Daily Challenge");
             Assert.AreEqual(1, _app.RoundNumber);
             Assert.AreEqual(0, _app.Score);
-            Assert.AreEqual(1, _app.DailyUsed, "attempt 2 is only counted once it ends");
+            Assert.AreEqual(2, _app.DailyUsed, "attempt 2 is counted at its start (no kill-to-refund exploit)");
             yield return FailBoardAndWaitGameOver(_app);
             Assert.AreEqual(2, _app.DailyUsed);
             Assert.AreEqual("NEXT TRY  •  1 LEFT", _app.Hud.OverlayButton.Label.text);
@@ -1867,7 +1918,7 @@ namespace BoomChain.Tests
             yield return null;
             yield return null;
             Assert.IsTrue(_app.DailyMode);
-            Assert.AreEqual(2, _app.DailyUsed, "attempt 3 is counted when it ends");
+            Assert.AreEqual(3, _app.DailyUsed, "attempt 3 is counted at its start");
             yield return FailBoardAndWaitGameOver(_app);
             Assert.AreEqual(0, _app.DailyAttemptsLeft);
             Assert.AreEqual(3, _app.DailyUsed);
@@ -2348,6 +2399,7 @@ namespace BoomChain.Tests
             StringAssert.Contains("3 taps used (par " + p0.PlannedTaps + ")", _app.LastShareText);
             StringAssert.Contains("3/36 stars", _app.LastShareText);
             StringAssert.Contains("Can you beat it?", _app.LastShareText);
+            StringAssert.Contains(ShareLinks.PlayStore, _app.LastShareText, "puzzle share carries the Play Store link");
             Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"share\"") && e.Contains("\"puzzle\":true") && e.Contains("\"stars\":3")), "puzzle share logged");
 
             // NEXT PUZZLE starts puzzle 2.
@@ -2470,6 +2522,9 @@ namespace BoomChain.Tests
             Assert.AreEqual(seed, _app.RunSeed, "Weekly uses the week seed");
             Assert.AreEqual(1, _app.RoundNumber);
             Assert.AreEqual("WEEKLY 1 / 5", FindText(_app, "Level").text);
+            Assert.AreEqual(1, _app.WeeklyUsed, "the weekly try is spent at the start of the attempt");
+            Assert.IsFalse(_app.HintsAllowed, "Weekly is hint-free");
+            Assert.AreEqual("NO HINTS", _app.Hud.HintButton.Label.text, "the HINT button is dimmed to NO HINTS in Weekly");
             Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"weekly_open\"") && e.Contains("\"week\":20261221")), "weekly_open logged");
             Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"run_start\"") && e.Contains("\"weekly\":true") && e.Contains("\"week\":20261221")), "weekly run_start logged");
             StringAssert.StartsWith("NEXT RANK", FindText(_app, "Rule1").text);
@@ -2527,6 +2582,7 @@ namespace BoomChain.Tests
             StringAssert.Contains("5/5 boards cleared", _app.LastShareText);
             StringAssert.Contains("Tries used: 1/3", _app.LastShareText);
             StringAssert.Contains("Can you beat this week's Gauntlet? #Chainoku", _app.LastShareText);
+            StringAssert.Contains(ShareLinks.PlayStore, _app.LastShareText, "weekly share carries the Play Store link");
             Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"share\"") && e.Contains("\"weekly\":true") && e.Contains("\"week\":20261221")), "weekly share logged");
 
             // NEXT TRY -> attempt 2 starts fresh from board 1 in the same week.
@@ -2538,7 +2594,7 @@ namespace BoomChain.Tests
             Assert.AreEqual(0, _app.Score);
             Assert.AreEqual(0, _app.Session.TapsUsed);
             Assert.AreEqual(seed, _app.RunSeed);
-            Assert.AreEqual(1, _app.WeeklyUsed, "attempt 2 only counts once it ends");
+            Assert.AreEqual(2, _app.WeeklyUsed, "attempt 2 is counted at its start (killing the app cannot refund it)");
             Assert.IsFalse(_app.OverlayVisible);
 
             // Attempt 2 fails on board 1 -> WEEKLY DONE, no rescue overlay, one try left.
@@ -2562,7 +2618,7 @@ namespace BoomChain.Tests
             yield return null;
             yield return null;
             Assert.IsTrue(_app.WeeklyMode);
-            Assert.AreEqual(2, _app.WeeklyUsed);
+            Assert.AreEqual(3, _app.WeeklyUsed, "attempt 3 is counted at its start");
             waste = WasteSequence(_app.Level, _app.Level.TapBudget);
             foreach (int c in waste) yield return PressCell(_app, c);
             yield return WaitOverlay(_app, 6f);
@@ -2674,6 +2730,187 @@ namespace BoomChain.Tests
             _app.ResetBestForTests();
             Assert.AreEqual(0, _app.BestPace.Length, "RESET PROGRESS / test reset clears the pace splits");
             Assert.AreEqual(0, _app.CurrentRunPace.Length);
+        }
+
+        // ------------------------------------------------------------------ alpha 0.12: hints, saved run, difficulty curve
+
+        [UnityTest]
+        public IEnumerator Puzzle_HintCapsStarsAtOne_AndHintsAreBudgeted()
+        {
+            yield return EnsureApp();
+            SetHudButtons(_app, true);
+            _app.ResetBestForTests();
+            _app.ShowMainMenu();
+            yield return null;
+
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzlesButton));
+            yield return new WaitForSecondsRealtime(0.28f);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.PuzzleButton(0)));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsTrue(_app.HintsAllowed, "Puzzles allow hints (but they cap the reward)");
+            Assert.AreEqual("HINT ×3", _app.Hud.HintButton.Label.text);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.HintButton));
+            yield return null;
+            Assert.AreEqual(2, _app.HintsLeft);
+            Assert.AreEqual("HINT ×2", _app.Hud.HintButton.Label.text);
+
+            SetHudButtons(_app, false);
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitOverlay(_app, 8f);
+            Assert.AreEqual(BoomHud.OverlayKind.Puzzle, _app.OverlayKind);
+            Assert.IsTrue(_app.Hud.PuzzleResultSolved);
+            Assert.AreEqual(1, _app.Hud.PuzzleResultEarnedStars, "a hinted clear earns at most one star");
+            Assert.AreEqual(1, _app.PuzzleStarsFor(0));
+            Assert.AreEqual(1, CountFilledStars(HudStars(_app)));
+            Assert.AreEqual("TOTAL STARS  1 / 36", FindText(_app, "PanelRank").text);
+            StringAssert.Contains("NEW BEST STARS", FindText(_app, "PanelScore").text);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"puzzle_solved\"") && e.Contains("\"stars\":1") && e.Contains("\"hint\":true")),
+                "hinted puzzle_solved logged with 1 star");
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"hint\"") && e.Contains("\"puzzle\":true")), "puzzle hint logged");
+        }
+
+        [UnityTest]
+        public IEnumerator SavedRun_ContinueAfterAppKill_RestoresEndlessAndDaily_NewRunDiscardsIt()
+        {
+            yield return EnsureApp();
+            _app.ResetBestForTests();
+            _app.SetTodayForTests(20261225);
+            _app.ShowMainMenu();
+            yield return null;
+
+            // ---- Endless: tap a 1-gem that bursts but does not clear the board, then simulate an app kill.
+            BoomLevel cfg = LevelGenerator.Generate(Seed, 1);
+            int burstCell = FindBurstNotClearing(cfg);
+            Assert.GreaterOrEqual(burstCell, 0, "seed 12345 round 1 has a 1-gem that bursts without clearing");
+            BoomSession reference = new BoomSession(cfg);
+            TapOutcome first = reference.Tap(burstCell);
+            int expectedPending = first.PointsGained;
+            Assert.Greater(expectedPending, 0);
+
+            _app.NewRun(Seed, 1);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.SavedRunAvailable, "starting a run saves a resumable snapshot");
+            SetHudButtons(_app, false);
+            yield return PressCell(_app, burstCell);
+            yield return WaitTapSettled(_app);
+            Assert.AreEqual(1, _app.Session.TapsUsed);
+            Assert.AreEqual(expectedPending, _app.PendingScore);
+            Assert.AreEqual(0, _app.CommittedScore);
+            Assert.IsTrue(_app.SavedRunAvailable);
+
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.IsTrue(_app.Menu.Visible);
+            Assert.IsTrue(_app.SavedRunAvailable, "the saved run survives the simulated kill");
+            Assert.IsTrue(_app.Menu.ContinueButton.Rect.gameObject.activeInHierarchy, "CONTINUE is offered on the menu");
+            Assert.IsTrue(_app.Menu.NewRunButton.Rect.gameObject.activeInHierarchy, "NEW RUN is offered next to it");
+            Assert.IsFalse(_app.Menu.PlayButton.Rect.gameObject.activeSelf, "the plain PLAY button is replaced while a run is waiting");
+            StringAssert.Contains("LEVEL 1", _app.Menu.ContinueSubText);
+            StringAssert.Contains("SCORE 0", _app.Menu.ContinueSubText);
+
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ContinueButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsFalse(_app.DailyMode);
+            Assert.IsFalse(_app.WeeklyMode);
+            Assert.IsFalse(_app.PuzzleModeOn);
+            Assert.AreEqual(Seed, _app.RunSeed);
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(1, _app.Session.TapsUsed, "the saved tap is replayed");
+            Assert.AreEqual(0, _app.Session.RemainingAt(burstCell), "the burst gem is gone after the restore");
+            Assert.AreEqual(expectedPending, _app.PendingScore, "pending points of the restored board are rebuilt");
+            Assert.AreEqual(0, _app.CommittedScore);
+            Assert.AreEqual(reference.AliveCount, _app.Session.AliveCount);
+            CollectionAssert.AreEqual(reference.Remaining, _app.Session.Remaining, "the board state matches the reference simulation");
+            Assert.AreEqual("1 / " + _app.Session.TapBudget, FindText(_app, "TapsValue").text);
+            Assert.IsTrue(_app.Telemetry.Events.Any(e => e.Contains("\"e\":\"run_continue\"") && e.Contains("\"mode\":\"E\"")), "run_continue logged");
+
+            // Continue playing: the board clears and the run moves on to round 2 (saved again).
+            yield return FollowHintsUntilSolved(_app);
+            yield return WaitForRound(_app, 2);
+            Assert.Greater(_app.CommittedScore, 0);
+            Assert.AreEqual(2, _app.RoundNumber);
+            Assert.IsTrue(_app.SavedRunAvailable);
+
+            // Simulated kill again: CONTINUE now shows round 2 with the banked score; NEW RUN discards it.
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            StringAssert.Contains("LEVEL 2", _app.Menu.ContinueSubText);
+            StringAssert.Contains(_app.CommittedScore.ToString("N0"), _app.Menu.ContinueSubText);
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.NewRunButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.AreEqual(1, _app.RoundNumber);
+            Assert.AreEqual(0, _app.Score);
+            Assert.AreEqual(0, _app.Session.TapsUsed, "NEW RUN starts a clean run instead of continuing");
+            Assert.IsFalse(_app.OverlayVisible);
+
+            // ---- Daily: the try is spent at start, and killing the app does not refund it: CONTINUE restores the attempt.
+            _app.ShowMainMenu(); // abandon the fresh endless run, back to the menu
+            yield return null;
+            Assert.IsFalse(_app.SavedRunAvailable, "leaving a run through the main menu clears the saved run");
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.DailyButton));
+            yield return null;
+            yield return null;
+            Assert.IsTrue(_app.DailyMode);
+            Assert.AreEqual(1, _app.DailyUsed, "the Daily try is spent at the start of the attempt");
+            Assert.AreEqual(2, _app.DailyAttemptsLeft);
+            BoomLevel dailyCfg = _app.Level;
+            BoomSession dailyRef = new BoomSession(dailyCfg);
+            int dailyTapCell = FindBurstNotClearing(dailyCfg);
+            if (dailyTapCell < 0) dailyTapCell = FirstCellWithThreshold(dailyCfg, 2);
+            Assert.GreaterOrEqual(dailyTapCell, 0, "the Daily board has a reachable tap");
+            TapOutcome dailyFirst = dailyRef.Tap(dailyTapCell);
+            int dailyExpectedPending = dailyFirst.PointsGained;
+            yield return PressCell(_app, dailyTapCell);
+            yield return WaitTapSettled(_app);
+            Assert.IsTrue(_app.SavedRunAvailable, "Daily attempts are resumable too");
+
+            _app.SimulateAppRestartForTests();
+            yield return null;
+            Assert.IsTrue(_app.Menu.ContinueButton.Rect.gameObject.activeInHierarchy);
+            StringAssert.StartsWith("DAILY 1", _app.Menu.ContinueSubText);
+            Assert.AreEqual(1, _app.DailyUsed, "killing the app never refunds the Daily try");
+            _app.PressAt(ButtonCenterToScreen(_app.Menu.ContinueButton));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(AppScreen.Game, _app.CurrentScreen);
+            Assert.IsTrue(_app.DailyMode);
+            Assert.AreEqual(1, _app.DailyUsed, "CONTINUE resumes the same Daily attempt without spending another try");
+            Assert.AreEqual(DailyChallenge.SeedFor(20261225), _app.RunSeed);
+            Assert.AreEqual(1, _app.Session.TapsUsed);
+            Assert.AreEqual(dailyExpectedPending, _app.PendingScore);
+
+            // Leaving the resumed Daily attempt through PAUSE -> MAIN MENU ends it (the try stays spent).
+            _app.Hud.PauseButton.Rect.gameObject.SetActive(true);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.PauseButton));
+            yield return null;
+            Assert.AreEqual(BoomHud.OverlayKind.Pause, _app.OverlayKind);
+            _app.PressAt(ButtonCenterToScreen(_app.Hud.OverlaySecondaryButton)); // MAIN MENU
+            yield return null;
+            Assert.AreEqual(AppScreen.Menu, _app.CurrentScreen);
+            Assert.AreEqual(1, _app.DailyUsed);
+            Assert.IsTrue(_app.Menu.PlayButton.Rect.gameObject.activeInHierarchy, "with no saved run the menu shows the plain PLAY button again");
+            Assert.IsFalse(_app.Menu.ContinueButton.Rect.gameObject.activeInHierarchy);
+        }
+
+        /// <summary>Finds a 1-gem whose burst does not clear the whole board (so the round continues after the tap).</summary>
+        private static int FindBurstNotClearing(BoomLevel cfg)
+        {
+            for (int c = 0; c < cfg.CellCount; c++)
+            {
+                if (cfg.Thresholds[c] != 1) continue;
+                BoomSession sim = new BoomSession(cfg);
+                TapOutcome o = sim.Tap(c);
+                if (o != null && o.TappedBurst && !o.Solved) return c;
+            }
+            return -1;
         }
 
         /// <summary>Collects the three puzzle result star images from the HUD (null when missing).</summary>
